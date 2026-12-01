@@ -2,7 +2,7 @@
 // One sprite per galaxy (one draw call) → sizes + distances read at a glance from afar (intro flight).
 // Real: dwarfs, group main members, cluster centres/sizes/counts. Generated (seeded): cluster/group members, field.
 import * as THREE from 'three'
-import { galaxies, localDwarfs, nearbyGroups, galaxyClusters, fieldGalaxies } from '../data/deepSpaceObjects'
+import { galaxies, localDwarfs, nearbyGroups, namedGalaxies, galaxyClusters, fieldGalaxies } from '../data/deepSpaceObjects'
 import { GALAXY_CENTER_PC, PC_KM, raDecToScene } from './galaxyFrame'
 import { createSpriteCloud, gauss, mulberry32 } from './deepSpace'
 import { getDeepBodies, setDeepBodies, setPoiGroup } from './solarSystemRuntime'
@@ -53,6 +53,24 @@ export function createLocalUniverse(scene, isMobile) {
     return groupPoi(g.key, g.name, mean, g.spread, g.facts)
   })
 
+  // Famous galaxies: own sprite unless already drawn as a group member; named from outside.
+  const galaxyPois = namedGalaxies.map((g) => {
+    const c = at(g.ra, g.dec, g.dist)
+    if (!g.inGroup) add(c, g.radius, g.type)
+    const radiusKm = g.radius * PC_KM
+    return {
+      key: `lu_${g.key}`,
+      kind: 'galaxy',
+      name: g.name,
+      position: new THREE.Vector3(...c).multiplyScalar(PC_KM),
+      radius: radiusKm,
+      labelRange: 20 * MPC * PC_KM,
+      factsRange: radiusKm * 6,
+      facts: g.facts,
+      labelVisibility: (distKm) => THREE.MathUtils.smoothstep(distKm, radiusKm * 0.5, radiusKm * 1.4),
+    }
+  })
+
   const clusterPois = galaxyClusters.map((c) => {
     const rand = mulberry32(c.seed)
     const center = at(c.ra, c.dec, c.dist)
@@ -99,6 +117,7 @@ export function createLocalUniverse(scene, isMobile) {
     },
     groupPoi('lg', 'Den lokale gruppen', lgPc.toArray(), 1.5 * MPC, ['~80 galakser, ~10 millioner lysår på tvers', 'Melkeveien og Andromeda er de største']),
     ...groupPois,
+    ...galaxyPois,
     ...clusterPois,
   ]
   setPoiGroup('localUniverse', pois)

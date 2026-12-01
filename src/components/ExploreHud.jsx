@@ -656,7 +656,10 @@ export default function ExploreHud() {
           <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer" data-explore-control className="pointer-events-auto hover:text-cyan-100/80">
             Planetkart: Solar System Scope (CC BY 4.0), NASA
           </a>
-          {' · Pluto: NASA/JHUAPL/SwRI'}
+          {' · Pluto: NASA/JHUAPL/SwRI · Måner: NASA, USGS, '}
+          <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer" data-explore-control className="pointer-events-auto hover:text-cyan-100/80">
+            Askaniy Anpilogov (CC BY-SA 3.0)
+          </a>
         </p>
       </div>
 

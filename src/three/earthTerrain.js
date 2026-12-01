@@ -329,6 +329,13 @@ export function createEarthTerrain(earth, isMobile, maxAnisotropy = 8, pixelRati
 
   const children = (t) => [0, 1, 2, 3].map((i) => getTile(t.z + 1, t.x * 2 + (i & 1), t.y * 2 + (i >> 1)))
 
+  // Tiles coarser than the globe texture under them (256 px tiles vs base map width) aren't drawn:
+  // while finer tiles load, the sharper base sphere shows instead of a blurry z2/z3 stand-in.
+  let minDrawZ = 0
+  const draw = (t) => {
+    if (t.z >= minDrawZ) visible.push(t)
+  }
+
   // Returns after drawing this tile or its descendants. Unready → caller draws itself.
   const visit = (t) => {
     t.lastUsed = frame
@@ -356,11 +363,11 @@ export function createEarthTerrain(earth, isMobile, maxAnisotropy = 8, pixelRati
       }
       if (kids.every((c) => c.state === 'ready' || c.state === 'error')) {
         kids.forEach((c) => (c.state === 'ready' ? visit(c) : null))
-        if (kids.some((c) => c.state === 'error')) visible.push(t) // hole guard
+        if (kids.some((c) => c.state === 'error')) draw(t) // hole guard
         return
       }
     }
-    visible.push(t)
+    draw(t)
   }
 
   const frameState = { quaternion: new THREE.Quaternion(), world: earth.world, radius: R }
@@ -415,6 +422,8 @@ export function createEarthTerrain(earth, isMobile, maxAnisotropy = 8, pixelRati
 
     visible.length = 0
     queue.clear()
+    const baseWidth = earth.lod.map.value?.image?.width ?? 0
+    minDrawZ = baseWidth > 256 ? Math.floor(Math.log2(baseWidth / 256)) : 0
     for (let y = 0; y < 4; y += 1) {
       for (let x = 0; x < 4; x += 1) {
         const root = getTile(2, x, y)

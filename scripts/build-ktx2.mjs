@@ -24,8 +24,8 @@ const SOURCES = {
   sun: { url: SSS('8k_sun.jpg'), fallback: 'solar/sun/sol/sun.webp', map: true },
   mercury: { url: SSS('8k_mercury.jpg'), fallback: 'solar/mercury/mercury.webp', map: true },
   venus: { url: SSS('4k_venus_atmosphere.jpg'), fallback: 'solar/venus/venus.webp', map: true }, // cloud tops = what you see
-  earth: { file: models('Earth 3D Model/textures/earth.webp'), map: true },
-  earthLights: { file: models('Earth 3D Model/textures/earth_lights_2048.png') },
+  earth: { url: SSS('8k_earth_daymap.jpg'), fallback: 'Earth 3D Model/textures/earth.webp', map: true },
+  earthLights: { url: SSS('8k_earth_nightmap.jpg'), lightsOnly: true }, // fallback stays the 2k NASA png
   moon: { url: SSS('8k_moon.jpg'), fallback: 'solar/moon/moon.webp', map: true },
   mars: { url: SSS('8k_mars.jpg'), fallback: 'solar/mars/mars.webp', map: true },
   jupiter: { url: SSS('8k_jupiter.jpg'), fallback: 'solar/jupiter/jupiter.webp', map: true },
@@ -35,6 +35,16 @@ const SOURCES = {
   uranusRing: { file: models('solar/uranus/uranus_rings.webp'), ring: true },
   neptune: { url: SSS('2k_neptune.jpg'), fallback: 'solar/neptune/neptune.webp', map: true },
   pluto: { url: 'https://upload.wikimedia.org/wikipedia/commons/a/ad/Pluto_color_mapmosaic.jpg', fallback: 'solar/pluto/pluto.webp', map: true, fillDark: true },
+  // Moons. USGS / NASA mosaics (public domain); Ganymede + Callisto: Askaniy Anpilogov (CC BY-SA 3.0).
+  // tint: grayscale mosaics → approximate true colour (× rgb). grayscale: drop false colour first.
+  io: { url: 'https://planetarymaps.usgs.gov/mosaic/Io_GalileoSSI-Voyager_Global_Mosaic_ClrMerge_1km.tif', fallback: 'solar/moons/io.webp', map: true },
+  europa: { url: 'https://planetarymaps.usgs.gov/mosaic/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif', fallback: 'solar/moons/europa.webp', map: true, tint: [1, 0.93, 0.82], fillDark: true },
+  ganymede: { url: 'https://upload.wikimedia.org/wikipedia/commons/8/81/Ganymede_map_by_Askaniy.png', fallback: 'solar/moons/ganymede.webp', map: true },
+  callisto: { url: 'https://upload.wikimedia.org/wikipedia/commons/a/a1/Callisto_map_by_Askaniy.png', fallback: 'solar/moons/callisto.webp', map: true },
+  titan: { url: 'https://upload.wikimedia.org/wikipedia/commons/7/7a/Titan_map_April_2011_full.png', fallback: 'solar/moons/titan.webp', map: true, tint: [0.95, 0.7, 0.4] },
+  enceladus: { url: 'https://upload.wikimedia.org/wikipedia/commons/4/4f/Color_map_of_Enceladus_PIA18435_%28modified%29.jpg', fallback: 'solar/moons/enceladus.webp', map: true },
+  triton: { url: 'https://upload.wikimedia.org/wikipedia/commons/6/61/Triton_map_no_grid.jpg', fallback: 'solar/moons/triton.webp', map: true, fillDark: true, grayscale: true, tint: [1, 0.9, 0.86] }, // Voyager false colour → neutral
+  charon: { url: 'https://upload.wikimedia.org/wikipedia/commons/3/39/Charon_map_iau1803c.jpg', fallback: 'solar/moons/charon.webp', map: true, fillDark: true },
 }
 
 const BASE_W = 2048
@@ -56,14 +66,25 @@ async function source(key, { url, file }) {
 
 // RGBA raw at width ≤ w. Planets 2:1; rings/strips keep their aspect. Block formats need ×4 sizes.
 async function rgbaAt(file, w, spec) {
-  const meta = await sharp(file).metadata()
+  const meta = await sharp(file, { limitInputPixels: false }).metadata()
   const width = Math.min(w, meta.width)
   const ceil4 = (v) => Math.max(4, Math.ceil(v / 4) * 4)
   const W = ceil4(width)
   const H = ceil4(spec.strip || spec.ring ? meta.height * (width / meta.width) : W / 2)
-  const { data, info } = await sharp(file).resize(W, H, { fit: 'fill' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  // toColourspace: single-band mosaics (USGS TIFF) → RGB, so raw output is always 4 channels.
+  const { data, info } = await sharp(file, { limitInputPixels: false })
+    .resize(W, H, { fit: 'fill' })
+    .toColourspace('srgb')
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  if (spec.grayscale) {
+    for (let i = 0; i < data.length; i += 4) data[i] = data[i + 1] = data[i + 2] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])
+  }
+  if (spec.tint) for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c += 1) data[i + c] = Math.round(data[i + c] * spec.tint[c])
   if (spec.ring) ringAlphaFromLuminance(data)
   if (spec.fillDark) fillUnimaged(data, info.width, info.height)
+  if (spec.lightsOnly) keepLights(data)
   return { data, width: info.width, height: info.height, full: meta.width >= w }
 }
 
@@ -88,6 +109,14 @@ function fillUnimaged(data, w, h) {
       const k = 0.75 + 0.5 * lum(m)
       for (let c = 0; c < 3; c += 1) data[i + c] = Math.min(255, Math.round(mean[c] * k))
     }
+  }
+}
+
+// Night map: drop the dim blue land/ice base layer under the lights (shader adds its own dark side).
+function keepLights(data) {
+  for (let i = 0; i < data.length; i += 4) {
+    const k = Math.max(0, Math.max(data[i], data[i + 1], data[i + 2]) - 40) / 215
+    for (let c = 0; c < 3; c += 1) data[i + c] = Math.round(data[i + c] * Math.min(1, k * 1.15))
   }
 }
 
@@ -136,6 +165,7 @@ for (const [key, spec] of Object.entries(SOURCES)) {
   }
   if (spec.fallback) {
     const fb = await webp(base, BASE_W)
+    await mkdir(path.dirname(models(spec.fallback)), { recursive: true })
     await writeFile(models(spec.fallback), fb)
     notes.push(`fallback ${kb(fb)}`)
   }

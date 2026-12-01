@@ -9,11 +9,13 @@ import { sceneLoadingManager } from './sceneLoadingManager'
 import { loadPlanetTextures, planetMapImage } from './planetTextures'
 import { getRenderScale } from './frameGovernor'
 import { origin, trackAnchor, untrackAnchor } from './floatingOrigin'
+import { raDecToScene } from './galaxyFrame'
 import { createBodyLod } from './bodyLod'
 import { createEarthTerrain, getEarthHeightAt as earthHeightAt } from './earthTerrain'
 import { createSatellites } from './satellites'
 import { createMultiplayer } from './multiplayer'
 import { createComets } from './comets'
+import { createSpacecraft } from './spacecraft'
 import { getHomeProgress } from './scrollChapters'
 import { gstime } from 'satellite.js'
 import {
@@ -40,6 +42,14 @@ import uranusTexUrl from '../assets/Models/solar/uranus/uranus.webp'
 import uranusRingTexUrl from '../assets/Models/solar/uranus/uranus_rings.webp'
 import neptuneTexUrl from '../assets/Models/solar/neptune/neptune.webp'
 import plutoTexUrl from '../assets/Models/solar/pluto/pluto.webp'
+import ioTexUrl from '../assets/Models/solar/moons/io.webp'
+import europaTexUrl from '../assets/Models/solar/moons/europa.webp'
+import ganymedeTexUrl from '../assets/Models/solar/moons/ganymede.webp'
+import callistoTexUrl from '../assets/Models/solar/moons/callisto.webp'
+import titanTexUrl from '../assets/Models/solar/moons/titan.webp'
+import enceladusTexUrl from '../assets/Models/solar/moons/enceladus.webp'
+import tritonTexUrl from '../assets/Models/solar/moons/triton.webp'
+import charonTexUrl from '../assets/Models/solar/moons/charon.webp'
 
 // webp/png = fallback only (KTX2 bakes in src/assets/ktx2).
 const textureUrls = {
@@ -57,6 +67,14 @@ const textureUrls = {
   uranusRing: uranusRingTexUrl,
   neptune: neptuneTexUrl,
   pluto: plutoTexUrl,
+  io: ioTexUrl,
+  europa: europaTexUrl,
+  ganymede: ganymedeTexUrl,
+  callisto: callistoTexUrl,
+  titan: titanTexUrl,
+  enceladus: enceladusTexUrl,
+  triton: tritonTexUrl,
+  charon: charonTexUrl,
 }
 
 // ─── Singleton glow texture cache ────────────────────────────────────────────
@@ -297,12 +315,16 @@ function eclipticToScene(au, out) {
   return out.set(au.x * AU_KM, au.z * AU_KM, -au.y * AU_KM)
 }
 
+// [x, y, z] ecliptic (any unit) → scene, same unit.
+const eclToScene = ([x, y, z], out) => out.set(x, z, -y)
+
 const TWO_PI = Math.PI * 2
 const _toCam = new THREE.Vector3()
 const _dir = new THREE.Vector3()
 const _m = new THREE.Matrix4()
 const _zero = new THREE.Vector3()
 const _up = new THREE.Vector3(0, 1, 0)
+const _orbitQ = new THREE.Quaternion()
 
 // ─── Surface places ──────────────────────────────────────────────────────────
 // Labels pinned to bodies, spin with them. Visibility: rank vs cam altitude, horizon, near-horizon range.
@@ -382,7 +404,9 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
   const satellitesRef = useRef(null)
   const multiplayerRef = useRef(null)
   const cometsRef = useRef(null)
+  const spacecraftRef = useRef(null)
   const hiResRef = useRef(null) // (textureKey) → request 4k map
+  const lazyRef = useRef(null) // (textureKey) → load a moon's base map (not up front)
   const earthSpinOffsetRef = useRef(0) // rad; scroll mode → Bergen at a fixed local hour (eased)
   const sunGlowRef = useRef(null)
   const timeRef = useRef(0)
@@ -403,21 +427,23 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
     const waiting = {}
     const whenTexture = (key, fn) => (textures[key] ? fn(textures[key]) : (waiting[key] ??= []).push(fn))
     const planetTextures = loadPlanetTextures(rendererRef.current, sceneLoadingManager, textureUrls, (key, tex) => {
+      if (textures[key]) return tex.dispose() // 4k already in (fast approach) → late base map not needed
       tex.anisotropy = cfg.textureAnisotropy
       textures[key] = tex
       waiting[key]?.forEach((fn) => fn(tex))
       delete waiting[key]
-    })
+    }, new Set(cfg.bodies.filter((d) => d.orbit).map((d) => d.texture))) // moons: on approach, not behind the loading screen
+    lazyRef.current = planetTextures.loadLazy
 
-    const lodByTexture = {}
+    const hiResTarget = {} // texture key → uniform the 4k map replaces (day map, night lights)
     hiResRef.current = (key) =>
       planetTextures.loadHiRes(key, (tex) => {
         tex.anisotropy = cfg.textureAnisotropy
-        const lod = lodByTexture[key]
-        if (!lod) return tex.dispose()
+        const uniform = hiResTarget[key]
+        if (!uniform) return tex.dispose()
         textures[key]?.dispose()
         textures[key] = tex
-        lod.map.value = tex
+        uniform.value = tex
       })
 
     const system = new THREE.Group()
@@ -434,7 +460,10 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
       anchors.push(anchor)
 
       const tiltGroup = new THREE.Group()
-      tiltGroup.rotation.set(def.axialTiltX || 0, 0, def.axialTilt || 0)
+      // Spin axis: IAU pole, moon orbit normal (locked), or tilt angles.
+      const poleDir = def.pole ? new THREE.Vector3(...raDecToScene(def.pole[0], def.pole[1])) : def.orbit ? eclToScene(def.orbit.n, new THREE.Vector3()) : null
+      if (poleDir) tiltGroup.quaternion.setFromUnitVectors(_up, poleDir.normalize())
+      else tiltGroup.rotation.set(def.axialTiltX || 0, 0, def.axialTilt || 0)
       anchor.add(tiltGroup)
 
       let ring = null
@@ -468,10 +497,12 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
 
       const lod = createBodyLod(def, null, anchor, tiltGroup, ring)
       whenTexture(def.texture, (tex) => (lod.map.value = tex))
-      // Close → swap in the 4k map (base disposed).
-      const key = def.texture
-      lodByTexture[key] = lod
-      if (def.nightTexture) whenTexture(def.nightTexture, (tex) => (lod.nightMap.value = tex))
+      // Close → swap in the 4k maps (base disposed). Night uniform is shared with terrain tiles.
+      hiResTarget[def.texture] = lod.map
+      if (def.nightTexture) {
+        hiResTarget[def.nightTexture] = lod.nightMap
+        whenTexture(def.nightTexture, (tex) => (lod.nightMap.value = tex))
+      }
 
       system.add(anchor)
       const entry = {
@@ -480,7 +511,7 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
         position: world,
         radius: def.radius,
         labelRange: def.labelRange ?? (def.emissive ? Infinity : cfg.lod.planetLabelRange),
-        axis: new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(def.axialTiltX || 0, 0, def.axialTilt || 0)), // north pole dir (tilt static)
+        axis: new THREE.Vector3(0, 1, 0).applyQuaternion(tiltGroup.quaternion), // north pole dir (tilt static)
         atmosphere: def.atmosphere ?? null,
         // Per-frame motion → camera co-moving frame (useScrollCamera carry).
         delta: new THREE.Vector3(),
@@ -491,7 +522,11 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
         lonOffset: def.textureLonOffset ?? 0,
       }
       collisions.push(entry)
-      bodyMap.set(def.key, { def, world, anchor, tiltGroup, mesh: lod.mesh, lod, entry, prev: new THREE.Vector3(), prevSpin: null })
+      // Moon orbit (scene km, rel. parent): state at the epoch, rotated about the orbit normal.
+      const orbit = def.orbit
+        ? { r0: eclToScene(def.orbit.r, new THREE.Vector3()), n: poleDir, epochDays: daysSinceJ2000(cfg.orbitEpochMs) }
+        : null
+      bodyMap.set(def.key, { def, world, anchor, tiltGroup, mesh: lod.mesh, lod, entry, orbit, prev: new THREE.Vector3(), prevSpin: null })
     }
 
     bodyMapRef.current = bodyMap
@@ -547,6 +582,8 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
     multiplayerRef.current = multiplayer
     const comets = createComets(scene)
     cometsRef.current = comets
+    const spacecraft = createSpacecraft(scene)
+    spacecraftRef.current = spacecraft
     const earthEntry = collisions.find((c) => c.key === 'earth')
     earthEntry.heightAt = terrain.heightAt
 
@@ -565,6 +602,7 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
       })
       scene.remove(system)
       hiResRef.current = null
+      lazyRef.current = null
       planetTextures.cancel()
       Object.values(textures).forEach((t) => t.dispose())
       terrain.dispose()
@@ -575,6 +613,8 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
       multiplayerRef.current = null
       comets.dispose()
       cometsRef.current = null
+      spacecraft.dispose()
+      spacecraftRef.current = null
       setPoiGroup('places', [])
       placesRef.current = []
       bodyMapRef.current = new Map()
@@ -607,8 +647,18 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
 
     // Bodies (config order: parents before children).
     bodyMap.forEach((body) => body.prev.copy(body.world))
-    bodyMap.forEach(({ def, world, mesh }) => {
-      if (def.parent) {
+    bodyMap.forEach((body) => {
+      const { def, world, mesh } = body
+      if (body.orbit) {
+        const { r0, n, epochDays } = body.orbit
+        _orbitQ.setFromAxisAngle(n, ((simDays - epochDays) / def.orbit.periodDays) * TWO_PI)
+        world.copy(r0).applyQuaternion(_orbitQ).add(bodyMap.get(def.parent).world)
+        if (def.tidallyLocked) {
+          // Parent dir in the moon's frame (y = orbit normal) → spin so the map centre (lon 0) faces it.
+          _toCam.subVectors(bodyMap.get(def.parent).world, world).applyQuaternion(_orbitQ.copy(body.tiltGroup.quaternion).invert())
+          mesh.rotation.y = Math.atan2(-_toCam.z, _toCam.x) + THREE.MathUtils.degToRad(def.mapCenterLon ?? 0)
+        }
+      } else if (def.parent) {
         const parent = bodyMap.get(def.parent).world
         const theta = ((simDays / MOON_SIDEREAL_ORBIT_DAYS) % 1) * TWO_PI
         const r = def.orbitRadius
@@ -659,6 +709,7 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
     })
 
     cometsRef.current?.update(simDays)
+    spacecraftRef.current?.update(simDays)
 
     // Places follow their body's tilt + spin.
     placesRef.current.forEach((place) => {
@@ -690,8 +741,14 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
       bodyMap.forEach(({ world, lod }) => lod.update(world, origin, focalPx))
       // Close (≤ hiResRadii) → 4k map, once per body.
       const hiR = spaceConfig.solarSystem.hiResRadii
+      const lazyR = spaceConfig.solarSystem.lazyTextureRadii
       bodyMap.forEach(({ def, world }) => {
-        if (def.texture && origin.distanceTo(world) < def.radius * hiR) hiResRef.current?.(def.texture)
+        if (!def.texture) return
+        const dist = origin.distanceTo(world)
+        if (dist < def.radius * lazyR) lazyRef.current?.(def.texture)
+        if (dist >= def.radius * hiR) return
+        hiResRef.current?.(def.texture)
+        if (def.nightTexture) hiResRef.current?.(def.nightTexture)
       })
       terrainRef.current?.update(focalPx, explore)
       satellitesRef.current?.update()

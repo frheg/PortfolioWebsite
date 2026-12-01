@@ -65,9 +65,120 @@ export const nebulae = [
     ra: 337.411, dec: -20.837, dist: 200, radius: 0.45, seed: 79,
     facts: ['Planetarisk tåke', 'Avstand: ~650 lysår', 'Kalt «Guds øye»', 'Slik kan Solen ende om ~5 mrd. år'],
   },
+  {
+    key: 'trifid',
+    name: 'Trifidtåken (M20)',
+    type: 'emission',
+    ra: 270.675, dec: -22.971, dist: 1300, radius: 5, seed: 97, clusterStars: 4,
+    facts: ['Avstand: ~4 100–5 200 lysår', 'Delt i tre av mørke støvbånd', 'Emisjons-, refleksjons- og mørk tåke i ett', 'Nabo til Lagunetåken på himmelen'],
+  },
+  {
+    key: 'casa',
+    name: 'Cassiopeia A',
+    type: 'snr',
+    ra: 350.85, dec: 58.815, dist: 3400, radius: 2.5, seed: 83,
+    facts: ['Yngste kjente supernovarest i Melkeveien', 'Lyset fra eksplosjonen nådde oss ~1680', 'Avstand: ~11 000 lysår', 'En av de sterkeste radiokildene på himmelen'],
+  },
+  {
+    key: 'vela',
+    name: 'Velatåken',
+    type: 'snr',
+    ra: 128.5, dec: -45.8, dist: 287, radius: 19, seed: 89,
+    facts: ['Supernovarest, ~11 000 år gammel', 'Avstand: ~940 lysår', 'Dekker ~8° av himmelen: 16 fullmåner på rad', 'Velapulsaren i sentrum'],
+  },
+  {
+    key: 'catseye',
+    name: 'Kattøyetåken (NGC 6543)',
+    type: 'planetary',
+    ra: 269.639, dec: 66.633, dist: 1000, radius: 0.15, seed: 101,
+    facts: ['Planetarisk tåke', 'Avstand: ~3 300 lysår', 'Minst 11 konsentriske skall av gass', 'Et av Hubbles mest kjente bilder'],
+  },
+  // dark: cold dust cloud, dims what's behind it (no light of its own). backdrop: glowing gas behind (IC 434).
+  {
+    key: 'ic434',
+    name: 'IC 434',
+    type: 'emission',
+    ra: 85.25, dec: -2.6, dist: 378, radius: 3.5, seed: 107, unlabeled: true, // lit edge of the same cloud, just behind
+    facts: [],
+  },
+  {
+    key: 'horsehead',
+    name: 'Hestehodetåken',
+    type: 'dark',
+    ra: 85.245, dec: -2.458, dist: 375, radius: 0.9, seed: 109, column: true,
+    facts: ['Mørk støvsky (Barnard 33)', 'Silhuett mot den glødende gassen i IC 434', 'Avstand: ~1 375 lysår', '~3,5 lysår høy'],
+  },
+  {
+    key: 'coalsack',
+    name: 'Kullsekken',
+    type: 'dark',
+    ra: 192.5, dec: -62.5, dist: 190, radius: 10, seed: 113,
+    facts: ['Mørk støvsky ved Sydkorset', 'Skygger for Melkeveiens lys bak', 'Avstand: ~600 lysår', 'Kalt «Emuens hode» i aboriginsk astronomi'],
+  },
+]
+
+// Star clusters. open: name only (members are real catalog stars). globular: generated old stars (Plummer sphere,
+// radius = half-light radius pc) + integrated glow from afar.
+export const starClusters = [
+  {
+    key: 'pleiades', name: 'Pleiadene (M45)', type: 'open',
+    ra: 56.75, dec: 24.117, dist: 136, radius: 4,
+    facts: ['Åpen stjernehop, ~100 millioner år gammel', 'Kalt «Sju søstre» — 6–7 synlige med blotte øye', 'Avstand: ~444 lysår', 'Over 1 000 stjerner i alt'],
+  },
+  {
+    key: 'hyades', name: 'Hyadene', type: 'open',
+    ra: 66.75, dec: 15.87, dist: 47, radius: 5,
+    facts: ['Nærmeste åpne stjernehop', 'Avstand: ~153 lysår', 'Danner V-en i Tyren (Aldebaran står foran)', '~625 millioner år gammel'],
+  },
+  {
+    key: 'omegacen', name: 'Omega Centauri', type: 'globular',
+    ra: 201.697, dec: -47.4795, dist: 5430, radius: 7.9, count: 40_000, seed: 131,
+    facts: ['Største kulehop i Melkeveien: ~10 millioner stjerner', 'Trolig kjernen av en oppslukt dverggalakse', 'Mellomstort sort hull i sentrum', 'Avstand: ~17 700 lysår'],
+  },
+  {
+    key: '47tuc', name: '47 Tucanae', type: 'globular',
+    ra: 6.024, dec: -72.081, dist: 4450, radius: 4.1, count: 25_000, seed: 137,
+    facts: ['Nest klareste kulehop på himmelen', 'Over 20 millisekundpulsarer', 'Ved Den lille magellanske sky på himmelen', 'Avstand: ~14 500 lysår'],
+  },
+  {
+    key: 'm13', name: 'Herkuleshopen (M13)', type: 'globular',
+    ra: 250.4235, dec: 36.4613, dist: 7100, radius: 3.5, count: 20_000, seed: 139,
+    facts: ['Klareste kulehop på nordhimmelen', '~300 000 stjerner, ~12 milliarder år gamle', 'Mål for Arecibo-meldingen (1974)', 'Avstand: ~22 000 lysår'],
+  },
+]
+
+// Single notable stars not in the HYG catalog (too faint). absMag: V. temp: K. radiusSun: measured radius
+// (V-band size estimate is far too small for cool red dwarfs: most of their light is infrared).
+export const starSystems = [
+  {
+    key: 'trappist1', name: 'TRAPPIST-1',
+    ra: 346.6223, dec: -5.0414, dist: 12.43, absMag: 18.3, temp: 2566, radiusSun: 0.1192,
+    facts: ['Rød dverg med sju jordstore planeter', 'Tre av dem i den beboelige sonen', 'Planetene går rundt på 1,5–19 dager', 'Avstand: ~40 lysår'],
+  },
+]
+
+// Pulsars: neutron stars with sweeping beams. periodS: real spin. Beams drawn at a slow visual rate.
+export const pulsars = [
+  {
+    key: 'crab', name: 'Krabbepulsaren',
+    ra: 83.633, dec: 22.0145, dist: 2000, periodS: 0.0337, seed: 3,
+    facts: ['Nøytronstjerne, ~20 km i diameter', 'Roterer 30 ganger i sekundet', 'Født i supernovaen år 1054'],
+  },
+  {
+    key: 'velapsr', name: 'Velapulsaren',
+    ra: 128.836, dec: -45.176, dist: 287, periodS: 0.0893, seed: 5,
+    facts: ['Roterer 11 ganger i sekundet', 'Gjør plutselige hopp i farten («glitcher»)', 'En av de klareste gammakildene på himmelen'],
+  },
+  {
+    key: 'sgr1806', name: 'SGR 1806-20', magnetar: true,
+    ra: 272.164, dec: -20.411, dist: 8700, periodS: 7.55, seed: 7,
+    facts: ['Magnetar: magnetfelt ~10¹¹ tesla', 'Kjempeutbrudd 27. desember 2004 nådde Jordens atmosfære', 'Roterer én gang hvert 7,5 sekund', 'Avstand: ~28 000 lysår'],
+  },
 ]
 
 // galacticCenter: true → placed at Sgr A* (frame constant), ra/dec ignored.
+// faceSun: disk normal toward the Sun, tilted this many deg (seen near face-on, like M87*); else tilt (Euler).
+// beaconMag: far beacon abs mag (default 1). labelRangePc: name visible within (default 3000).
 export const blackHoles = [
   {
     key: 'sgra',
@@ -103,6 +214,21 @@ export const blackHoles = [
     ra: 294.83, dec: 14.93, dist: 590,
     mass: 33, disk: false, seed: 13,
     facts: ['Tyngste stjernemassive i Melkeveien', 'Masse: ~33 × Solen', 'Funnet av Gaia 2024', 'Avstand: ~1 930 lysår'],
+  },
+  {
+    // dist = Virgo centre (where localUniverse draws the M87 galaxy); measured 16.8 ± 0.8 Mpc.
+    key: 'm87',
+    name: 'M87*',
+    ra: 187.7059, dec: 12.3911, dist: 16_500_000,
+    mass: 6.5e9, disk: true, faceSun: 17, seed: 17, beaconMag: -12, labelRangePc: 4_000_000,
+    facts: ['Første sorte hull som ble avbildet (EHT, 2019)', 'Masse: ~6,5 milliarder × Solen', 'Horisonten er større enn Plutos bane', 'Avstand: ~54 millioner lysår'],
+  },
+  {
+    key: 'omegacen',
+    name: 'Omega Centauri-hullet',
+    ra: 201.697, dec: -47.4795, dist: 5430,
+    mass: 8200, disk: false, seed: 19,
+    facts: ['Mellomstort sort hull, funnet 2024', 'Masse: minst 8 200 × Solen', 'Sitter i kulehopen Omega Centauri', 'Nærmere enn Sgr A*: ~17 700 lysår'],
   },
 ]
 
@@ -183,6 +309,30 @@ export const nearbyGroups = [
     key: 'ic342', name: 'IC 342-gruppen', spread: 400_000, extra: 10,
     members: [['IC 342', 56.702, 68.096, 3_300_000, 12_000, 's'], ['Maffei 1', 39.148, 59.655, 3_000_000, 8_000, 'e'], ['Maffei 2', 40.479, 59.604, 3_400_000, 7_000, 's']],
     facts: ['Delvis skjult bak Melkeveiens støv', 'Avstand: ~10 millioner lysår'],
+  },
+]
+
+// Famous individual galaxies, named. inGroup: already drawn as a nearbyGroups member (label only), else own sprite.
+export const namedGalaxies = [
+  {
+    key: 'm82', name: 'Cigargalaksen (M82)', ra: 148.968, dec: 69.68, dist: 3_500_000, radius: 6_000, type: 'i', inGroup: true,
+    facts: ['Stjernefødsel ~10 × raskere enn i Melkeveien', 'Supervind blåser gass ut av galaksen', 'Avstand: ~12 millioner lysår'],
+  },
+  {
+    key: 'centaurusa', name: 'Centaurus A', ra: 201.365, dec: -43.019, dist: 3_800_000, radius: 15_000, type: 'e', inGroup: true,
+    facts: ['Nærmeste radiogalakse', 'Jetstråler ~1 million lysår lange', 'Sort hull på ~55 millioner solmasser', 'Avstand: ~12 millioner lysår'],
+  },
+  {
+    key: 'm51', name: 'Malstrømgalaksen (M51)', ra: 202.4696, dec: 47.1953, dist: 8_580_000, radius: 12_000, type: 's',
+    facts: ['Spiralgalakse i samspill med NGC 5195', 'Første galakse der spiralformen ble sett (1845)', 'Avstand: ~28 millioner lysår'],
+  },
+  {
+    key: 'm104', name: 'Sombrerogalaksen (M104)', ra: 189.9976, dec: -11.6231, dist: 9_550_000, radius: 15_000, type: 'e',
+    facts: ['Skarpt støvbånd sett nesten fra kanten', 'Sort hull på ~1 milliard solmasser', 'Avstand: ~31 millioner lysår'],
+  },
+  {
+    key: 'm101', name: 'Pinwheel-galaksen (M101)', ra: 210.8023, dec: 54.3489, dist: 6_900_000, radius: 26_000, type: 's',
+    facts: ['Nesten dobbelt så stor som Melkeveien', 'Supernova SN 2023ixf eksploderte her', 'Avstand: ~21 millioner lysår'],
   },
 ]
 

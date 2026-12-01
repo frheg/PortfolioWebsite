@@ -6,6 +6,7 @@ import { createBodyLod } from './bodyLod'
 import { origin, trackAnchor, untrackAnchor } from './floatingOrigin'
 import { setDeepBodies, getDeepBodies, setPoiGroup } from './solarSystemRuntime'
 import { PC_KM, LY_KM, SUN_ABS_MAG, SUN_RADIUS_KM, spectralClass, temperatureToRgb } from './galaxyFrame'
+import { starFacts } from '../data/starFacts'
 import sunTexUrl from '../assets/Models/solar/sun/sol/sun.webp'
 
 const cfg = spaceConfig.galaxy.stars
@@ -79,11 +80,12 @@ export function createStarPromoter(scene) {
       {
         key: `promoted_${star.id}`,
         kind: 'star',
-        name: star.name ?? 'Ukjent stjerne',
+        name: (star.name && starFacts[star.name]?.label) ?? star.name ?? 'Ukjent stjerne',
         position: world,
         radius: star.radiusKm,
         labelRange: Infinity,
         facts: [
+          ...((star.name && starFacts[star.name]?.facts) ?? []),
           `Spektralklasse: ${spectralClass(star.temp)}`,
           `Temperatur: ~${fmt(Math.round(star.temp / 100) * 100)} K`,
           `Radius: ${fmt(star.radiusKm / SUN_RADIUS_KM, 2)} × Solen`,

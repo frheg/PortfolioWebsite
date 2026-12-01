@@ -10,8 +10,9 @@ import { AU_KM } from './galaxyFrame'
 const DEG = Math.PI / 180
 const GAUSS_K = 0.01720209895 // rad/day, n = k / a^1.5
 
-// 2P/Encke (JPL SBDB, perihelion 2023-10-22; next ~2027-02). Shortest-period bright comet (3.3 yr).
+// Elements: JPL SBDB. a < 0 + e > 1 → hyperbolic (interstellar). labelRangeAU: name visible within (default 4).
 export const COMETS = [
+  // 2P/Encke (perihelion 2023-10-22; next ~2027-02). Shortest-period bright comet (3.3 yr).
   {
     key: 'encke',
     name: 'Komet 2P/Encke',
@@ -19,21 +20,53 @@ export const COMETS = [
     tPeriJ2000: 8695.1, // days since J2000 (2023-10-22.6)
     facts: ['Kortest kjente omløpstid for en lys komet: 3,3 år', 'Perihel 0,34 AU — innenfor Merkurs bane', 'Kilden til Tauridene (meteorsverm)'],
   },
+  // 1P/Halley (perihelion 1986-02-08; aphelion ~35 AU Dec 2023; back 2061).
+  {
+    key: 'halley',
+    name: 'Halleys komet',
+    a: 17.9286, e: 0.967936, i: 162.1905, node: 59.0989, peri: 112.2414,
+    tPeriJ2000: -5075.026,
+    labelRangeAU: 80,
+    facts: ['Kommer tilbake hvert ~76. år', 'Snudde ved ~35 AU i desember 2023, er tilbake i 2061', 'Går rundt Solen «baklengs» (retrograd)', 'Kilden til Orionidene og Eta Aquariidene'],
+  },
+  // 3I/ATLAS (C/2025 N1): third interstellar object. Perihelion 2025-10-29, 1.35 AU; leaving at ~58 km/s.
+  {
+    key: 'atlas3i',
+    name: '3I/ATLAS',
+    a: -0.263884, e: 6.123467, i: 175.2403, node: 323.0252, peri: 128.7969,
+    tPeriJ2000: 9432.942,
+    labelRangeAU: 60,
+    facts: ['Tredje kjente interstellare objekt (funnet juli 2025)', 'Kommer fra en annen stjerne, kommer aldri tilbake', 'Hyperbolsk bane: eksentrisitet ~6,1', 'Forlater solsystemet med ~58 km/s'],
+  },
 ]
 
 /** Heliocentric ecliptic AU → out (Vector3, AU). */
 function cometPositionAU(c, days, out) {
-  const n = GAUSS_K / Math.pow(c.a, 1.5)
+  const n = GAUSS_K / Math.pow(Math.abs(c.a), 1.5)
   let M = n * (days - c.tPeriJ2000)
-  M = ((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
-  let E = c.e < 0.8 ? M : Math.PI
-  for (let k = 0; k < 30; k += 1) {
-    const d = (E - c.e * Math.sin(E) - M) / (1 - c.e * Math.cos(E))
-    E -= d
-    if (Math.abs(d) < 1e-12) break
+  let xo
+  let yo
+  if (c.e > 1) {
+    // Hyperbolic: M = e·sinh H − H (no wrap), r = |a|(e·cosh H − 1).
+    let H = Math.asinh(M / c.e)
+    for (let k = 0; k < 50; k += 1) {
+      const d = (c.e * Math.sinh(H) - H - M) / (c.e * Math.cosh(H) - 1)
+      H -= d
+      if (Math.abs(d) < 1e-12) break
+    }
+    xo = -c.a * (c.e - Math.cosh(H))
+    yo = -c.a * Math.sqrt(c.e * c.e - 1) * Math.sinh(H)
+  } else {
+    M = ((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
+    let E = c.e < 0.8 ? M : Math.PI
+    for (let k = 0; k < 30; k += 1) {
+      const d = (E - c.e * Math.sin(E) - M) / (1 - c.e * Math.cos(E))
+      E -= d
+      if (Math.abs(d) < 1e-12) break
+    }
+    xo = c.a * (Math.cos(E) - c.e)
+    yo = c.a * Math.sqrt(1 - c.e * c.e) * Math.sin(E)
   }
-  const xo = c.a * (Math.cos(E) - c.e)
-  const yo = c.a * Math.sqrt(1 - c.e * c.e) * Math.sin(E)
   const w = c.peri * DEG
   const O = c.node * DEG
   const I = c.i * DEG
@@ -107,7 +140,7 @@ function buildComet(c, scene) {
   const ion = mkTail(0x7fb4ff, 3.2, 1.6)
   const dust = mkTail(0xffe2b8, 2.8, 1.3)
 
-  const poi = { key: `comet_${c.key}`, kind: 'comet', name: c.name, position: world, radius: 5, labelRange: 4 * AU_KM, factsRange: 8e6, facts: c.facts, scrollLabel: true } // scrollLabel: named at the scroll sighting too
+  const poi = { key: `comet_${c.key}`, kind: 'comet', name: c.name, position: world, radius: 5, labelRange: (c.labelRangeAU ?? 4) * AU_KM, factsRange: 8e6, facts: c.facts, scrollLabel: true } // scrollLabel: named at the scroll sighting too
 
   let lastDays = NaN
   const update = (days) => {

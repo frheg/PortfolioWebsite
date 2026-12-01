@@ -1,15 +1,18 @@
-// Real nebulae + black holes.
+// Real nebulae + black holes + pulsars + single notable stars.
 // Nebula: cloud of world-size soft sprites (pc), RTE chunk at nebula center. Shape per type:
-//   emission → clumpy fbm blob (Hα shell, OIII core), snr → filament shell, planetary → ring/torus.
+//   emission → clumpy fbm blob (Hα shell, OIII core), snr → filament shell, planetary → ring/torus,
+//   dark → absorbing dust blob (drawn last, dims what's behind).
 // Black hole: body (shadow radius) for collision/speed, optional accretion disk mesh (km, anchored).
 // Shadow + bending drawn by lensPass.js.
 import * as THREE from 'three'
 import { spaceConfig } from './spaceConfig'
-import { nebulae, blackHoles } from '../data/deepSpaceObjects'
-import { GALAXY_CENTER_PC, PC_KM, raDecToScene, temperatureToRgb } from './galaxyFrame'
+import { nebulae, blackHoles, pulsars, starSystems } from '../data/deepSpaceObjects'
+import { GALAXY_CENTER_PC, PC_KM, SUN_ABS_MAG, SUN_RADIUS_KM, raDecToScene, temperatureToRgb } from './galaxyFrame'
 import { origin, trackAnchor, untrackAnchor } from './floatingOrigin'
 import { createStarPoints, starUniforms } from './starMaterial'
+import { createBodyLod } from './bodyLod'
 import { setDeepBodies, setPoiGroup } from './solarSystemRuntime'
+import sunTexUrl from '../assets/Models/solar/sun/sol/sun.webp'
 
 const cfg = spaceConfig.galaxy.deepSpace
 const SCHWARZSCHILD_KM_PER_MSUN = 2.95325
@@ -117,6 +120,23 @@ function buildNebulaUnit(def, count) {
       const shell = [dir[0] * r * 1.15, dir[1] * r, dir[2] * r * 0.9] // slightly ellipsoid
       push(shell, 0.02 + rand() * 0.04, mix3(H_ALPHA, SII, rand()), 0.8)
     }
+  } else if (def.type === 'dark') {
+    // Dust: clumpy fbm blob (column: tall + narrow, denser knob on top). rgb = opacity weight, not light.
+    let attempts = 0
+    while (out.length / 8 < count && attempts < count * 40) {
+      attempts += 1
+      const p = randInBall(rand)
+      if (def.column) {
+        p[0] *= 0.45
+        p[2] *= 0.45
+        if (p[1] > 0.55) p[0] += 0.18 // head leans over
+      }
+      const r = Math.hypot(...p)
+      const n = fbm3(p[0] * 2.2 + 3, p[1] * 2.2, p[2] * 2.2, sd)
+      const d = Math.min(1, Math.max(0, (n - 0.35) / 0.3)) * (1 - r * r)
+      if (rand() > d) continue
+      push(p, 0.15 + rand() * 0.2, [d, d, d], 1)
+    }
   } else {
     // planetary: torus, axis = local +y. Outer red, inner teal, faint halo.
     for (let i = 0; i < count; i += 1) {
@@ -182,13 +202,28 @@ void main() {
 }
 `
 
+// Dark nebula: absorbs (dst × (1 − α)). vColor.r = opacity weight.
+const DARK_FRAG = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+varying vec3 vColor;
+void main() {
+  #include <logdepthbuf_fragment>
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(c, c);
+  if (r2 > 1.0) discard;
+  gl_FragColor = vec4(0.0, 0.0, 0.0, clamp(vColor.r * exp(-r2 * 3.0) * (1.0 - r2), 0.0, 0.9));
+}
+`
+
 const _rel = new THREE.Vector3()
 
 /**
  * Glowing world-size sprite cloud (RTE). positions: pc local to chunk (scene pc, float64 {x,y,z}),
  * sizes: pc, tints: rgba (a = weight). Shared by nebulae + neighbor galaxies.
+ * dark: absorbing dust instead of glow (drawn after the glowing layers).
  */
-export function createSpriteCloud(positions, sizes, tints, chunk, gain) {
+export function createSpriteCloud(positions, sizes, tints, chunk, gain, dark = false) {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1))
@@ -203,14 +238,17 @@ export function createSpriteCloud(positions, sizes, tints, chunk, gain) {
       uMaxPx: { value: cfg.nebulaMaxPx },
     },
     vertexShader: NEBULA_VERT,
-    fragmentShader: NEBULA_FRAG,
+    fragmentShader: dark ? DARK_FRAG : NEBULA_FRAG,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    ...(dark
+      ? { blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcAlphaFactor }
+      : { blending: THREE.AdditiveBlending }),
   })
   const points = new THREE.Points(geometry, material)
   points.frustumCulled = false
   points.matrixAutoUpdate = false
+  if (dark) points.renderOrder = 10 // after stars + glow it hides
   rteHook(points, chunk, material.uniforms)
   return points
 }
@@ -238,6 +276,11 @@ function buildNebula(def, isMobile) {
   const q = new THREE.Quaternion()
   if (def.type === 'planetary') {
     q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-center[0], -center[1], -center[2]).normalize())
+  } else if (def.column) {
+    // Upright on our sky: column axis = celestial north, across the line of sight.
+    const c = new THREE.Vector3(...raDecToScene(def.ra, def.dec, 1))
+    const north = new THREE.Vector3(...raDecToScene(def.ra, def.dec + 0.05, 1)).sub(c).normalize()
+    q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), north)
   } else {
     q.setFromEuler(new THREE.Euler(def.seed * 0.7, def.seed * 1.3, def.seed * 0.4))
   }
@@ -251,7 +294,8 @@ function buildNebula(def, isMobile) {
     sizes[i] = unit[i * 8 + 3] * def.radius
     tints.set([unit[i * 8 + 4], unit[i * 8 + 5], unit[i * 8 + 6], unit[i * 8 + 7]], i * 4)
   }
-  const points = createSpriteCloud(positions, sizes, tints, chunk, cfg.nebulaGain / Math.max(overlap, 1))
+  const dark = def.type === 'dark'
+  const points = createSpriteCloud(positions, sizes, tints, chunk, dark ? cfg.darkOpacity : cfg.nebulaGain / Math.max(overlap, 1), dark)
 
   // Embedded stars: hot young cluster (emission) or central remnant.
   const rand = mulberry32(def.seed)
@@ -261,7 +305,7 @@ function buildNebula(def, isMobile) {
       const p = randInBall(rand).map((c) => c * def.radius * 0.35)
       stars.push({ p, M: -4 + rand() * 3.5, T: 22000 + rand() * 18000 })
     }
-  } else {
+  } else if (!dark) {
     stars.push({ p: [0, 0, 0], M: def.type === 'planetary' ? 6 : 4, T: def.type === 'planetary' ? 60000 : 20000 })
   }
   const starGeo = new THREE.BufferGeometry()
@@ -274,7 +318,7 @@ function buildNebula(def, isMobile) {
   )
   const starPoints = createStarPoints(starGeo, chunk)
 
-  const poi = {
+  const poi = def.unlabeled ? null : {
     key: `neb_${def.key}`,
     kind: 'nebula',
     name: def.name,
@@ -376,7 +420,13 @@ function buildBlackHole(def) {
     })
     disk = new THREE.Mesh(new THREE.RingGeometry(3, cfg.diskOuterRs, 192, 12), material)
     disk.scale.setScalar(rsKm)
-    disk.rotation.set(def.tilt[0], 0, def.tilt[1])
+    if (def.faceSun !== undefined) {
+      const n = world.clone().negate().normalize()
+      n.applyAxisAngle(new THREE.Vector3(0, 1, 0).cross(n).normalize(), THREE.MathUtils.degToRad(def.faceSun))
+      disk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n)
+    } else {
+      disk.rotation.set(def.tilt[0], 0, def.tilt[1])
+    }
     anchor.add(disk)
   }
 
@@ -385,7 +435,7 @@ function buildBlackHole(def) {
   if (def.disk) {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3))
-    geo.setAttribute('absMag', new THREE.Float32BufferAttribute([def.galacticCenter ? -2 : 1], 1))
+    geo.setAttribute('absMag', new THREE.Float32BufferAttribute([def.beaconMag ?? (def.galacticCenter ? -2 : 1)], 1))
     geo.setAttribute('temp', new THREE.Float32BufferAttribute([9000], 1))
     geo.setAttribute('color', new THREE.Uint8BufferAttribute([255, 214, 170], 3, true))
     beacon = createStarPoints(geo, { x: centerPc[0], y: centerPc[1], z: centerPc[2] })
@@ -401,7 +451,7 @@ function buildBlackHole(def) {
     name: def.name,
     position: world,
     radius: rsKm * SHADOW_FACTOR,
-    labelRange: def.galacticCenter ? Infinity : 3000 * PC_KM,
+    labelRange: def.galacticCenter ? Infinity : (def.labelRangePc ?? 3000) * PC_KM,
     factsRange: rsKm * 400,
     facts: [...def.facts, `Hendelseshorisont: ${Math.round(rsKm).toLocaleString('nb-NO')} km`],
   }
@@ -411,6 +461,135 @@ function buildBlackHole(def) {
 // ─── public ──────────────────────────────────────────────────────────────────
 
 const _inv = new THREE.Matrix4()
+
+// ─── pulsars ─────────────────────────────────────────────────────────────────
+// Neutron star (12 km body) + two beams along the magnetic axis, tilted off the spin axis → lighthouse sweep.
+
+const NEUTRON_STAR_KM = 12
+
+const BEAM_VERT = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+varying float vAlong;
+varying float vFacing;
+void main() {
+  vAlong = uv.y; // ConeGeometry: 1 at the apex (star), 0 at the open end
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vFacing = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+  gl_Position = projectionMatrix * mv;
+  #include <logdepthbuf_vertex>
+}
+`
+
+const BEAM_FRAG = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+uniform vec3 uColor;
+varying float vAlong;
+varying float vFacing;
+void main() {
+  #include <logdepthbuf_fragment>
+  // Bright at the star, fading outward; soft silhouette edges (thicker through the middle).
+  float a = pow(vAlong, 2.5) * pow(vFacing, 1.5);
+  gl_FragColor = vec4(uColor * a, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+function buildPulsar(def) {
+  const centerPc = raDecToScene(def.ra, def.dec, def.dist)
+  const world = new THREE.Vector3(...centerPc).multiplyScalar(PC_KM)
+  const rand = mulberry32(def.seed * 9973)
+  const anchor = new THREE.Group()
+  const spin = new THREE.Group() // spins about its +y
+  spin.quaternion.setFromEuler(new THREE.Euler(rand() * Math.PI, rand() * Math.PI, 0))
+  anchor.add(spin)
+
+  const len = cfg.pulsarBeamPc * PC_KM
+  const geometry = new THREE.ConeGeometry(len * 0.1, len, 32, 1, true)
+  geometry.translate(0, -len / 2, 0) // apex at the star, opening along −y
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(...(def.magnetar ? [1.0, 0.45, 0.85] : [0.55, 0.72, 1.0])).multiplyScalar(cfg.pulsarGain) } },
+    vertexShader: BEAM_VERT,
+    fragmentShader: BEAM_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  })
+  const magnetic = new THREE.Group()
+  magnetic.rotation.z = THREE.MathUtils.degToRad(cfg.pulsarBeamTiltDeg)
+  ;[0, Math.PI].forEach((flip) => {
+    const beam = new THREE.Mesh(geometry, material)
+    beam.rotation.z = flip
+    beam.frustumCulled = false
+    magnetic.add(beam)
+  })
+  spin.add(magnetic)
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3))
+  geo.setAttribute('absMag', new THREE.Float32BufferAttribute([6], 1))
+  geo.setAttribute('temp', new THREE.Float32BufferAttribute([30000], 1))
+  geo.setAttribute('color', new THREE.Uint8BufferAttribute([200, 215, 255], 3, true))
+  const beacon = createStarPoints(geo, { x: centerPc[0], y: centerPc[1], z: centerPc[2] })
+
+  // Real spin (magnetar: seconds) or a slow visual rate (ms pulsars would strobe at 60 fps).
+  const visualHz = Math.min(1 / def.periodS, cfg.pulsarMaxVisualHz)
+  const body = { key: `psr_${def.key}`, kind: 'body', position: world, radius: NEUTRON_STAR_KM }
+  const poi = {
+    key: `psr_${def.key}`,
+    kind: 'pulsar',
+    name: def.name,
+    position: world,
+    radius: len * 0.2,
+    labelRange: 3000 * PC_KM,
+    factsRange: len * 30,
+    facts: def.facts,
+  }
+  return { anchor, spin, world, beacon, body, poi, visualHz, geometry, material, beaconGeo: geo }
+}
+
+// ─── single notable stars (not in the catalog) ───────────────────────────────
+// Point sprite from afar, emissive sphere (body LOD, sun texture tinted by Teff) up close.
+
+function buildStarSystem(def, sunTexture) {
+  const centerPc = raDecToScene(def.ra, def.dec, def.dist)
+  const world = new THREE.Vector3(...centerPc).multiplyScalar(PC_KM)
+  const radiusKm = def.radiusSun ? def.radiusSun * SUN_RADIUS_KM : starRadiusKm(def.absMag, def.temp)
+  const tint = temperatureToRgb(def.temp)
+  const anchor = new THREE.Group()
+  const tiltGroup = new THREE.Group()
+  anchor.add(tiltGroup)
+  const lod = createBodyLod({ key: def.key, radius: radiusKm, emissive: true, beaconPx: 0, tint }, sunTexture, anchor, tiltGroup)
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3))
+  geo.setAttribute('absMag', new THREE.Float32BufferAttribute([def.absMag], 1))
+  geo.setAttribute('temp', new THREE.Float32BufferAttribute([def.temp], 1))
+  geo.setAttribute('color', new THREE.Uint8BufferAttribute(tint.map((c) => Math.round(c * 255)), 3, true))
+  const point = createStarPoints(geo, { x: centerPc[0], y: centerPc[1], z: centerPc[2] })
+
+  const body = { key: `sys_${def.key}`, kind: 'body', position: world, radius: radiusKm }
+  const poi = {
+    key: `sys_${def.key}`,
+    kind: 'star',
+    name: def.name,
+    position: world,
+    radius: radiusKm,
+    labelRange: 30 * PC_KM,
+    factsRange: 0.5 * PC_KM,
+    facts: def.facts,
+  }
+  return { anchor, tiltGroup, lod, world, point, body, poi }
+}
+
+// R ∝ √L / T² (same as starMaterial's disc size).
+function starRadiusKm(absMag, temp) {
+  const tr = 5778 / temp
+  return SUN_RADIUS_KM * Math.sqrt(Math.pow(10, -0.4 * (absMag - SUN_ABS_MAG))) * tr * tr
+}
 
 export function createDeepSpace(scene, isMobile) {
   const neb = nebulae.map((def) => buildNebula(def, isMobile))
@@ -423,11 +602,34 @@ export function createDeepSpace(scene, isMobile) {
     if (bh.beacon) scene.add(bh.beacon)
   })
 
-  setPoiGroup('deepSpace', [...neb.map((n) => n.poi), ...holes.map((h) => h.poi)])
-  setDeepBodies(holes.map((h) => h.body))
+  const psrs = pulsars.map(buildPulsar)
+  psrs.forEach((p) => {
+    trackAnchor(p.anchor, p.world)
+    scene.add(p.anchor, p.beacon)
+  })
+
+  const sunTexture = new THREE.TextureLoader().load(sunTexUrl)
+  sunTexture.colorSpace = THREE.SRGBColorSpace
+  const systems = starSystems.map((def) => buildStarSystem(def, sunTexture))
+  systems.forEach((s) => {
+    trackAnchor(s.anchor, s.world)
+    scene.add(s.anchor, s.point)
+  })
+
+  setPoiGroup('deepSpace', [
+    ...neb.map((n) => n.poi).filter(Boolean),
+    ...holes.map((h) => h.poi),
+    ...psrs.map((p) => p.poi),
+    ...systems.map((s) => s.poi),
+  ])
+  setDeepBodies([...holes.map((h) => h.body), ...psrs.map((p) => p.body), ...systems.map((s) => s.body)])
 
   let time = 0
+  let spinTime = 0
   const update = (deltaSeconds) => {
+    spinTime += deltaSeconds
+    psrs.forEach((p) => (p.spin.children[0].rotation.y = spinTime * p.visualHz * Math.PI * 2))
+    systems.forEach((s) => s.lod.update(s.world, origin, starUniforms.uFocalPx.value))
     time += deltaSeconds * cfg.diskSpin
     holes.forEach((bh) => {
       if (!bh.disk) return
@@ -461,6 +663,22 @@ export function createDeepSpace(scene, isMobile) {
         bh.beacon.material.dispose()
       }
     })
+    psrs.forEach((p) => {
+      untrackAnchor(p.anchor)
+      scene.remove(p.anchor, p.beacon)
+      p.geometry.dispose()
+      p.material.dispose()
+      p.beaconGeo.dispose()
+      p.beacon.material.dispose()
+    })
+    systems.forEach((s) => {
+      untrackAnchor(s.anchor)
+      scene.remove(s.anchor, s.point)
+      s.lod.dispose()
+      s.point.geometry.dispose()
+      s.point.material.dispose()
+    })
+    sunTexture.dispose()
     setPoiGroup('deepSpace', [])
     setDeepBodies([])
   }

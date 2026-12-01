@@ -43,7 +43,7 @@ const WEIGHTS = [400, 500, 600, 700, 800]
 const weightOf = (n) => WEIGHTS[Math.min(4, Math.round(n * 4))]
 const viewSize = new THREE.Vector2()
 // Per kind: [near, far] km (bodies: × radius).
-const NEAR_RANGE = { place: [3, 3000], player: [1, 1e7], satellite: [5, 30000], ufo: [5, 30000] }
+const NEAR_RANGE = { place: [3, 3000], player: [1, 1e7], satellite: [5, 30000], ufo: [5, 30000], probe: [1e5, 3e10] }
 
 function smoothstep(edge0, edge1, x) {
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)))

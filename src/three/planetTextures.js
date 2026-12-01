@@ -43,9 +43,10 @@ function loadFallback(manager, key, url, done) {
 
 /**
  * fallbackUrls: key → webp/png url. onTexture(key, texture) per arrival (sRGB set).
- * Returns { cancel() (late arrivals disposed), loadHiRes(key, onTexture) → false if none / already asked }.
+ * lazyKeys: not loaded up front (no loading-screen wait, no VRAM until needed) → loadLazy(key).
+ * Returns { cancel() (late arrivals disposed), loadHiRes(key, onTexture) → false if none / already asked, loadLazy(key) }.
  */
-export function loadPlanetTextures(renderer, manager, fallbackUrls, onTexture) {
+export function loadPlanetTextures(renderer, manager, fallbackUrls, onTexture, lazyKeys = new Set()) {
   let live = true
   const keys = Object.keys(fallbackUrls)
   const loader = new KTX2Loader(manager).setTranscoderPath(`${import.meta.env.BASE_URL}basis/`)
@@ -60,11 +61,18 @@ export function loadPlanetTextures(renderer, manager, fallbackUrls, onTexture) {
     tex.colorSpace = THREE.SRGBColorSpace
     onTexture(key, tex)
   }
-  for (const key of keys) {
+  const loadBase = (key) => {
     const url = urlFor(ktx2Urls, key, '.ktx2')
     const fallback = () => loadFallback(manager, key, fallbackUrls[key], (tex) => done(key, tex))
     if (!ktxOk || !url) fallback()
     else loader.load(url, (tex) => done(key, tex), undefined, fallback)
+  }
+  for (const key of keys) if (!lazyKeys.has(key)) loadBase(key)
+  const lazyAsked = new Set()
+  const loadLazy = (key) => {
+    if (!lazyKeys.has(key) || lazyAsked.has(key)) return
+    lazyAsked.add(key)
+    loadBase(key)
   }
   // 4k: same loader (one transcoder pool), kept until cancel.
   const asked = new Set()
@@ -84,5 +92,5 @@ export function loadPlanetTextures(renderer, manager, fallbackUrls, onTexture) {
     live = false
     loader.dispose()
   }
-  return { cancel, loadHiRes }
+  return { cancel, loadHiRes, loadLazy }
 }

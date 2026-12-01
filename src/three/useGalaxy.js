@@ -7,6 +7,7 @@ import { createGalaxyVolume } from './galaxyVolume'
 import { createDeepSpace } from './deepSpace'
 import { createNeighborGalaxies } from './neighborGalaxies'
 import { createLocalUniverse } from './localUniverse'
+import { createStarClusters } from './starClusters'
 import { createLensPass } from './lensPass'
 import { createPostFx } from './postFx'
 import { createAtmospheres } from './atmosphere'
@@ -22,6 +23,7 @@ import { nearestStar } from './starRuntime'
 import { setPoiGroup } from './solarSystemRuntime'
 import { origin } from './floatingOrigin'
 import { LY_KM, PC_KM, SUN_ABS_MAG, SUN_RADIUS_KM, spectralClass } from './galaxyFrame'
+import { starFacts } from '../data/starFacts'
 
 const cfg = spaceConfig.galaxy.stars
 const CHUNK_AT_SUN = { x: 0, y: 0, z: 0 }
@@ -51,7 +53,7 @@ function namedStarPois(catalog) {
     return {
       key: `star_${i}`,
       kind: 'star',
-      name: n,
+      name: starFacts[n]?.label ?? n,
       position: new THREE.Vector3(pc[0] * PC_KM, pc[1] * PC_KM, pc[2] * PC_KM),
       radius: starRadiusKm(M, T),
       labelRange: Infinity,
@@ -64,6 +66,7 @@ function namedStarPois(catalog) {
         return 1 - THREE.MathUtils.smoothstep(mApp, cfg.labelMag, cfg.labelMag + 1)
       },
       facts: [
+        ...(starFacts[n]?.facts ?? []),
         `Avstand fra Solen: ${fmt((distPc * PC_KM) / LY_KM, 1)} lysår`,
         `Spektralklasse: ${spectralClass(T)}`,
         `Temperatur: ~${fmt(Math.round(T / 100) * 100)} K`,
@@ -90,6 +93,7 @@ export function useGalaxy(sceneRef, rendererRef) {
     const deepSpace = createDeepSpace(scene, isMobile)
     const neighbors = createNeighborGalaxies(scene, isMobile)
     const localUniverse = createLocalUniverse(scene, isMobile)
+    const clusters = createStarClusters(scene, isMobile)
     const lens = createLensPass(isMobile)
     const post = createPostFx(quality)
     const atmospheres = createAtmospheres()
@@ -125,6 +129,7 @@ export function useGalaxy(sceneRef, rendererRef) {
       sectors.dispose()
       neighbors.dispose()
       localUniverse.dispose()
+      clusters.dispose()
       deepSpace.dispose()
       lens.dispose()
       post.dispose()

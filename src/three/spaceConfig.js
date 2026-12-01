@@ -214,8 +214,10 @@ export const spaceConfig = {
   solarSystem: {
     // Scroll mode: positions at real time (1×), spin sped up ×this. Explore: ephemerisTime.
     scrollSpinScale: 600,
+    orbitEpochMs: Date.UTC(2026, 11, 1), // moon orbit states (bodies[].orbit): JPL Horizons, 2026-12-01 00:00 UTC
     textureAnisotropy: 8,
     hiResRadii: 25,         // camera within this × radius → load the body's 4k map
+    lazyTextureRadii: 1000, // moons: base map loads once the camera is within this × radius (sub-pixel beyond)
     // LOD by projected radius px (see bodyLod.js).
     lod: {
       dotFade: [0.8, 2.5],  // dot → impostor crossfade
@@ -238,6 +240,9 @@ export const spaceConfig = {
     // Real radii, km. Positions: ephemeris (sun fixed at 0, moon custom).
     // beaconPx: min-size dot when sub-pixel. labelRange: km, hide label past it.
     // axialTiltX (Earth): −obliquity → pole = true NCP (scene (0, cos ε, −sin ε)); realSpin: rotation = GMST.
+    // pole: [ra, dec] deg (IAU, J2000) of the spin axis → replaces axialTilt (bodies with moons: orbits + rings line up).
+    // orbit (moons): JPL Horizons state at ORBIT_EPOCH rel. parent, ecliptic J2000 — r km, n = orbit normal (r × v);
+    // circular, sidereal periodDays. tidallyLocked → map centre (+ mapCenterLon) faces the parent.
     // textureLonOffset: deg, where the texture puts real lon 0 vs our 0°-centered convention
     // (Mars map is 0–360 → 180; Venus map shifted → −60). Verified by feature overlay. Places only.
     // atmosphere: post-pass scattering (atmosphere.js). km + 1/km. Earth = standard Rayleigh/Mie.
@@ -250,12 +255,20 @@ export const spaceConfig = {
       // Moon: circular orbit, real period, tidally locked.
       { key: 'moon',    radius: 1_737.4, rotationSign: 1,  axialTilt: 0.09, texture: 'moon',    parent: 'earth', orbitRadius: 384_400, orbitInclination: 0.0898, tidallyLocked: true, beaconPx: 2.5, beaconColor: 0xa6adc8, labelRange: 5e6 },
       { key: 'mars',    radius: 3_389.5, rotationSign: 1,  axialTilt: 0.44, texture: 'mars',    beaconPx: 3,   beaconColor: 0xeba0ac, atmosphere: { height: 90, betaR: [2e-3, 1.36e-3, 0.58e-3], betaM: 4e-3, Hr: 11.1, Hm: 3, g: 0.7, sunIntensity: 5 } },
-      { key: 'jupiter', radius: 69_911,  rotationSign: 1,  axialTilt: 0.05, texture: 'jupiter', beaconPx: 4,   beaconColor: 0xf9e2af, atmosphere: { height: 800, betaR: [1.2e-4, 1.6e-4, 2.4e-4], betaM: 1.5e-4, Hr: 27, Hm: 20, g: 0.7, sunIntensity: 5 } },
+      { key: 'jupiter', radius: 69_911,  rotationSign: 1,  pole: [268.0566, 64.4953], texture: 'jupiter', beaconPx: 4,   beaconColor: 0xf9e2af, atmosphere: { height: 800, betaR: [1.2e-4, 1.6e-4, 2.4e-4], betaM: 1.5e-4, Hr: 27, Hm: 20, g: 0.7, sunIntensity: 5 } },
+      { key: 'io', radius: 1_821.6, texture: 'io', parent: 'jupiter', tidallyLocked: true, orbit: { periodDays: 1.769138, r: [-102492.7, -408539.7, -16269.9], n: [-0.01436, -0.03619, 0.99924] }, beaconPx: 2, beaconColor: 0xf9e2af, labelRange: 3e7 },
+      { key: 'europa', radius: 1_560.8, texture: 'europa', mapCenterLon: 180, parent: 'jupiter', tidallyLocked: true, orbit: { periodDays: 3.551181, r: [313375.6, -598637.4, -11660.4], n: [-0.02000, -0.02994, 0.99935] }, beaconPx: 2, beaconColor: 0xf5e0dc, labelRange: 3e7 },
+      { key: 'ganymede', radius: 2_634.1, texture: 'ganymede', parent: 'jupiter', tidallyLocked: true, orbit: { periodDays: 7.154553, r: [-731264.0, -782107.1, -40606.6], n: [-0.01463, -0.03820, 0.99916] }, beaconPx: 2, beaconColor: 0xbac2de, labelRange: 3e7 },
+      { key: 'callisto', radius: 2_410.3, texture: 'callisto', parent: 'jupiter', tidallyLocked: true, orbit: { periodDays: 16.689017, r: [-145526.7, 1874575.6, 56759.9], n: [-0.01344, -0.03130, 0.99942] }, beaconPx: 2, beaconColor: 0x9399b2, labelRange: 3e7 },
       // Rings: C ring inner → A ring outer. ringUv 'radial' = 1D strip texture (u = radius); else planar top-down image.
-      { key: 'saturn',  radius: 58_232,  rotationSign: 1,  axialTilt: 0.47, texture: 'saturn',  ringTexture: 'saturnRing', ringUv: 'radial', ringInner: 74_500, ringOuter: 136_800, ringOpacity: 0.72, beaconPx: 4, beaconColor: 0xf5e0dc, atmosphere: { height: 900, betaR: [1.4e-4, 1.4e-4, 1.6e-4], betaM: 1.2e-4, Hr: 60, Hm: 30, g: 0.7, sunIntensity: 5 } },
+      { key: 'saturn',  radius: 58_232,  rotationSign: 1,  pole: [40.589, 83.537], texture: 'saturn',  ringTexture: 'saturnRing', ringUv: 'radial', ringInner: 74_500, ringOuter: 136_800, ringOpacity: 0.72, beaconPx: 4, beaconColor: 0xf5e0dc, atmosphere: { height: 900, betaR: [1.4e-4, 1.4e-4, 1.6e-4], betaM: 1.2e-4, Hr: 60, Hm: 30, g: 0.7, sunIntensity: 5 } },
+      { key: 'titan', radius: 2_574.7, texture: 'titan', parent: 'saturn', tidallyLocked: true, orbit: { periodDays: 15.945421, r: [904680.9, -721401.5, 281977.6], n: [0.08806, 0.45650, 0.88535] }, beaconPx: 2.5, beaconColor: 0xfab387, labelRange: 3e7, atmosphere: { height: 600, betaR: [6e-3, 3.5e-3, 1e-3], betaM: 6e-3, Hr: 40, Hm: 25, g: 0.7, sunIntensity: 5 } },
+      { key: 'enceladus', radius: 252.1, texture: 'enceladus', mapCenterLon: 180, parent: 'saturn', tidallyLocked: true, orbit: { periodDays: 1.370218, r: [-37437.9, 209441.6, -106093.7], n: [0.08538, 0.46234, 0.88258] }, beaconPx: 1.5, beaconColor: 0xffffff, labelRange: 5e6 },
       { key: 'uranus',  radius: 25_362,  rotationSign: -1, axialTilt: 1.71, texture: 'uranus',  ringTexture: 'uranusRing', ringInner: 34_100, ringOuter: 46_400, ringOpacity: 0.48, beaconPx: 3.5, beaconColor: 0x89dceb, atmosphere: { height: 600, betaR: [0.6e-4, 1.4e-4, 1.8e-4], betaM: 0.4e-4, Hr: 28, Hm: 20, g: 0.7, sunIntensity: 5 } },
-      { key: 'neptune', radius: 24_622,  rotationSign: 1,  axialTilt: 0.49, texture: 'neptune', beaconPx: 3.5, beaconColor: 0x74c7ec, atmosphere: { height: 600, betaR: [0.5e-4, 1.0e-4, 2.2e-4], betaM: 0.4e-4, Hr: 20, Hm: 15, g: 0.7, sunIntensity: 5 } },
-      { key: 'pluto',   radius: 1_188.3, textureLonOffset: 180, rotationSign: -1, axialTilt: 2.13, texture: 'pluto',   beaconPx: 2.5, beaconColor: 0xf2cdcd },
+      { key: 'neptune', radius: 24_622,  rotationSign: 1,  pole: [299.36, 43.46], texture: 'neptune', beaconPx: 3.5, beaconColor: 0x74c7ec, atmosphere: { height: 600, betaR: [0.5e-4, 1.0e-4, 2.2e-4], betaM: 0.4e-4, Hr: 20, Hm: 15, g: 0.7, sunIntensity: 5 } },
+      { key: 'triton', radius: 1_353.4, texture: 'triton', parent: 'neptune', tidallyLocked: true, orbit: { periodDays: 5.876854, r: [-228612.1, -266847.6, -48978.7], n: [-0.52813, 0.56827, -0.63098] }, beaconPx: 2, beaconColor: 0xf2cdcd, labelRange: 1e7 },
+      { key: 'pluto',   radius: 1_188.3, textureLonOffset: 180, rotationSign: 1, pole: [132.993, -6.163], texture: 'pluto',   beaconPx: 2.5, beaconColor: 0xf2cdcd },
+      { key: 'charon', radius: 606.0, texture: 'charon', parent: 'pluto', tidallyLocked: true, orbit: { periodDays: 6.387230, r: [-12498.6, -14940.1, -2166.8], n: [-0.67807, 0.62367, -0.38893] }, beaconPx: 1.5, beaconColor: 0xa6adc8, labelRange: 3e6 },
     ],
     // Real Earth surface tiles (explore only). URL templates: {z} {x} {y}.
     earthTerrain: {
@@ -432,6 +445,17 @@ export const spaceConfig = {
       rayStepsMobile: 140,
       rayDiskGain: 0.22,    // traced disk vs mesh disk exposure
       photonRingGain: 0.9,
+      darkOpacity: 0.3,     // dark nebula: per-sprite absorption (stacks toward the core)
+      pulsarBeamPc: 0.08,   // beam length (visual; real beams are unbounded)
+      pulsarBeamTiltDeg: 35, // magnetic vs spin axis → lighthouse sweep
+      pulsarMaxVisualHz: 0.8, // ms pulsars would strobe at 60 fps → capped visual spin
+      pulsarGain: 2.5,      // HDR → beams catch bloom near the star
+    },
+    // Globular clusters (starClusters.js): generated old stars + integrated glow sprites.
+    starClusters: {
+      mobileFactor: 0.5,
+      glowSprites: 600,
+      glowGain: 0.5,
     },
   },
 }

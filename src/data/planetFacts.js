@@ -123,6 +123,46 @@ export const planetFacts = [
     ],
   },
   {
+    key: 'io',
+    name: 'Io',
+    facts: ['Mest vulkansk aktive sted i solsystemet', '400+ aktive vulkaner, utbruddsskyer opptil ~400 km høye', 'Tidevannskrefter fra Jupiter varmer opp innmaten', 'Omløpstid: 1,8 døgn'],
+  },
+  {
+    key: 'europa',
+    name: 'Europa',
+    facts: ['Saltvannshav under isen: mer vann enn alle jordens hav', 'Et av de beste stedene å lete etter liv', 'Isskorpe ~15–25 km tykk', 'Omløpstid: 3,6 døgn'],
+  },
+  {
+    key: 'ganymede',
+    name: 'Ganymedes',
+    facts: ['Største måne i solsystemet, større enn Merkur', 'Eneste måne med eget magnetfelt', 'Har trolig et hav under isen', 'Omløpstid: 7,2 døgn'],
+  },
+  {
+    key: 'callisto',
+    name: 'Callisto',
+    facts: ['Mest krateret flate i solsystemet', 'Overflaten er ~4 milliarder år gammel', 'Nedslagskrateret Valhalla er ~3 800 km bredt', 'Omløpstid: 16,7 døgn'],
+  },
+  {
+    key: 'titan',
+    name: 'Titan',
+    facts: ['Eneste måne med tykk atmosfære', 'Innsjøer og elver av flytende metan', 'Huygens landet her i 2005', 'Omløpstid: 15,9 døgn'],
+  },
+  {
+    key: 'enceladus',
+    name: 'Enceladus',
+    facts: ['Geysirer av vanndamp fra et hav under isen', 'Hviteste overflate i solsystemet', 'Mater Saturns E-ring med is', 'Bare ~500 km i diameter'],
+  },
+  {
+    key: 'triton',
+    name: 'Triton',
+    facts: ['Går rundt Neptun baklengs: trolig et fanget objekt fra Kuiperbeltet', 'Geysirer av nitrogen', 'Et av de kaldeste stedene målt: −235 °C', 'Omløpstid: 5,9 døgn'],
+  },
+  {
+    key: 'charon',
+    name: 'Charon',
+    facts: ['Halvparten så stor som Pluto', 'Pluto og Charon vender alltid samme side mot hverandre', 'Rødlig polkappe: Mordor Macula', 'Omløpstid: 6,4 døgn'],
+  },
+  {
     key: 'ufo',
     name: 'Ukjent Fartøy',
     facts: [

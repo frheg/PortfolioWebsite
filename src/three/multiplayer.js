@@ -11,6 +11,9 @@ const cfg = spaceConfig.multiplayer
 const MAX = 64
 const NOSE_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2) // model +x → camera −z
 
+// Frames the relay accepts (worker/src/index.js FRAMES). Moons aren't in it → near one, the planet's frame is used.
+const MP_FRAMES = new Set(['mercury', 'venus', 'earth', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'])
+
 const status = { connected: false, n: 0, name: '' }
 /** HUD: { connected, n (in room incl. you), name (yours) }. */
 export function getMultiplayerStatus() {
@@ -133,7 +136,7 @@ export function createMultiplayer(scene) {
   const ownState = (camera) => {
     let best = null
     getSolarCollisionBodies().forEach((b) => {
-      if (b.kind !== 'body' || !b.frameQ || b.key === 'sun') return
+      if (b.kind !== 'body' || !b.frameQ || !MP_FRAMES.has(b.key)) return
       const r = origin.distanceTo(b.position) / b.radius
       if (r < cfg.soiRadii && (!best || r < best.r)) best = { b, r }
     })
