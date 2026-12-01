@@ -124,6 +124,24 @@ varying vec3 vPosR;
 uniform sampler2D uNormalMap;   // terrain: RG8 east/north slopes (±4)
 uniform float uUseNormalMap;
 uniform mat3 uNormalRot;        // body-local → world rotation
+uniform sampler2D uNightTile;   // terrain: night lights tile (Black Marble, ancestor ≤ z8)
+uniform float uUseNightTile;
+uniform vec4 uNightTileXform;   // tile uv → night tile uv: xy scale, zw offset
+
+// Tile night lights: same look as nightLights() (squared, warm, dark side only), from a ~500 m tile instead of the globe map.
+vec3 tileNightLights(vec3 nW) {
+  if (uNightGain <= 0.0) return vec3(0.0);
+  vec2 uv = vUv * uNightTileXform.xy + uNightTileXform.zw;
+  vec3 c = texture2D(uNightTile, uv).rgb;
+  // Drop the dim blue land layer under the lights (linear ≈ 0.01–0.02).
+  vec3 lights = c * clamp((max(c.r, max(c.g, c.b)) - 0.03) * 1.2, 0.0, 1.0);
+  float dark = 1.0 - smoothstep(-0.12, 0.06, dot(nW, uSunDir));
+  // Magnified past ~4 px/texel it reads as blobs, not lights → fade out.
+  float texelsPerPx = max(fwidth(uv.x), fwidth(uv.y)) * 256.0;
+  float far = smoothstep(0.25, 0.8, texelsPerPx);
+  return lights * lights * vec3(1.0, 0.82, 0.55) * uNightGain * dark * far;
+}
+
 void main() {
   #include <logdepthbuf_fragment>
   vec3 albedo = texture2D(map, vUv).rgb;
@@ -141,7 +159,7 @@ void main() {
   } else {
     lit = shadeBody(albedo, n);
   }
-  gl_FragColor = vec4(lit + nightLights(vLocalPos, n), 1.0);
+  gl_FragColor = vec4(lit + (uUseNightTile > 0.5 ? tileNightLights(n) : nightLights(vLocalPos, n)), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -239,6 +257,9 @@ export function createSurfaceMaterial(map, sunDir, options = {}) {
       uNormalMap: { value: null },
       uUseNormalMap: { value: 0 },
       uNormalRot: normalRot ?? { value: new THREE.Matrix3() },
+      uNightTile: { value: null },
+      uUseNightTile: { value: 0 },
+      uNightTileXform: { value: new THREE.Vector4(1, 1, 0, 0) },
       ...sharedLight,
     },
     vertexShader: MESH_VERT,
@@ -425,6 +446,9 @@ export function createBodyLod(def, map, anchor, tiltGroup, ring = null) {
         uNormalMap: { value: null },
         uUseNormalMap: { value: 0 },
         uNormalRot: { value: new THREE.Matrix3() },
+        uNightTile: { value: null },
+        uUseNightTile: { value: 0 },
+        uNightTileXform: { value: new THREE.Vector4(1, 1, 0, 0) },
         ...sharedLight,
       },
       vertexShader: MESH_VERT,

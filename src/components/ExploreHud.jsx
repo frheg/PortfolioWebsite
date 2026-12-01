@@ -635,8 +635,12 @@ export default function ExploreHud() {
             Sentinel-2 cloudless – s2maps.eu by EOX (Copernicus Sentinel data 2020) · Esri, Maxar, Earthstar Geographics
           </a>
           {' · '}
-          <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer" data-explore-control className="pointer-events-auto hover:text-cyan-100/80">
-            Terreng: AWS Terrain Tiles
+          <a href="https://mapterhorn.com/attribution" target="_blank" rel="noreferrer" data-explore-control className="pointer-events-auto hover:text-cyan-100/80">
+            Terreng: Mapterhorn – Copernicus DEM (© DLR, Airbus), © Kartverket m.fl.
+          </a>
+          {' · '}
+          <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noreferrer" data-explore-control className="pointer-events-auto hover:text-cyan-100/80">
+            Nattlys: NASA Black Marble (GIBS)
           </a>
           {' · '}
           <a href="https://www.geonames.org" target="_blank" rel="noreferrer" data-explore-control className="pointer-events-auto hover:text-cyan-100/80">

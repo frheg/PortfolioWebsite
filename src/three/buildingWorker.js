@@ -2,12 +2,13 @@
 // → building footprints extruded to render_height, seated on Terrarium ground height.
 // Frame: Earth-local km (same as terrain), positions relative to tile center.
 // Imagery: orthophoto mosaic of this tile (2^(imgZ−z))² tiles → ImageBitmap, uv = tile fraction (v down, flipY off).
-// In:  { id, z, x, y, url, terrainUrl, terrainZ, radius, imageryUrl, imgZ }
+// In:  { id, z, x, y, url, terrain: { url, maxZ, fallbackUrl, fallbackMaxZ }, radius, imageryUrl, imgZ }
 // Out: { id, center[3], positions, normals, colors, uvs, indices, imagery? } | { id, empty } | { id, error }
 import { VectorTile } from '@mapbox/vector-tile'
 import { PbfReader } from 'pbf'
 import earcut from 'earcut'
 import { tileFetch } from './tileStore'
+import { loadTerrain } from './terrainSource'
 
 const mercatorLat = (yFrac) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yFrac)))
 const dirFromLatLon = (lat, lon) => {
@@ -16,20 +17,6 @@ const dirFromLatLon = (lat, lon) => {
 }
 const DEFAULT_HEIGHT_M = 7
 const SINK_KM = 0.004 // base below ground → no gap on slopes
-
-async function loadHeights(url, tile) {
-  const res = await tileFetch(url, tile)
-  if (!res.ok) return null
-  const bitmap = await createImageBitmap(await res.blob())
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  ctx.drawImage(bitmap, 0, 0)
-  const { data, width, height } = ctx.getImageData(0, 0, bitmap.width, bitmap.height)
-  bitmap.close()
-  const h = new Float32Array(width * height)
-  for (let i = 0; i < h.length; i += 1) h[i] = Math.max(0, data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768) / 1000
-  return { h, width, height }
-}
 
 function sampleHeight(src, u, v) {
   if (!src) return 0
@@ -123,7 +110,7 @@ function roof(seed, areaM2, heightM) {
 }
 
 self.onmessage = async (event) => {
-  const { id, z, x, y, url, terrainUrl, terrainZ, radius, imageryUrl, imgZ } = event.data
+  const { id, z, x, y, url, terrain, radius, imageryUrl, imgZ } = event.data
   try {
     const res = await tileFetch(url.replace('{z}', z).replace('{x}', x).replace('{y}', y), { z, x, y })
     if (!res.ok) throw new Error(`tile ${res.status}`)
@@ -131,14 +118,14 @@ self.onmessage = async (event) => {
     const layer = tile.layers.building
     if (!layer || layer.length === 0) return self.postMessage({ id, empty: true })
 
-    // Ground: Terrarium tile covering this one.
-    const shift = Math.max(0, z - terrainZ)
-    const tz = z - shift
+    // Ground: deepest terrain tile covering this one (none → sea level).
     const imageryJob = loadImagery(imageryUrl, z, x, y, imgZ)
-    const heights = await loadHeights(terrainUrl.replace('{z}', tz).replace('{x}', x >> shift).replace('{y}', y >> shift), { z: tz, x: x >> shift, y: y >> shift })
+    const ground = await loadTerrain(z, x, y, terrain).catch(() => null)
+    const heights = ground?.data ?? null
+    const shift = ground ? z - ground.tz : 0
     const span = 1 / (1 << shift)
-    const offU = (x - ((x >> shift) << shift)) * span
-    const offV = (y - ((y >> shift) << shift)) * span
+    const offU = ground ? (x - (ground.tx << shift)) * span : 0
+    const offV = ground ? (y - (ground.ty << shift)) * span : 0
 
     const n = 1 << z
     const center = dirFromLatLon(mercatorLat((y + 0.5) / n), ((x + 0.5) / n) * 2 * Math.PI - Math.PI).map((c) => c * radius)

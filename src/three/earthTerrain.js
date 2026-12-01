@@ -2,7 +2,8 @@
 // Active only within render distance (explore). Refine by screen-space error, parents stand in
 // while children load, LRU cache. Base sphere sinks a few km under tiles → no z-fight.
 // Imagery: EOX Sentinel-2 cloudless (CC BY-NC-SA 4.0) ≤ z9, Esri World Imagery beyond (sub-meter).
-// Elevation: AWS Terrain Tiles (Terrarium) + per-pixel normal maps.
+// Elevation: Mapterhorn (Copernicus 30 m worldwide, national lidar to ~1 m; AWS fallback) + per-pixel normal maps.
+// Night lights: NASA Black Marble tiles (≤ z8) per tile; the globe keeps its own map.
 import * as THREE from 'three'
 import { preuploadTextures } from './frameGovernor'
 import { spaceConfig } from './spaceConfig'
@@ -14,6 +15,7 @@ import { tileFetch } from './tileStore'
 import { getActiveCamera } from './cameraRuntime'
 
 const cfg = spaceConfig.solarSystem.earthTerrain
+const TERRAIN_SOURCE = { url: cfg.terrainUrl, maxZ: cfg.terrainMaxZoom, fallbackUrl: cfg.terrainFallbackUrl, fallbackMaxZ: cfg.terrainFallbackMaxZoom }
 
 const mercatorLat = (yFrac) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yFrac)))
 
@@ -143,6 +145,62 @@ export function createEarthTerrain(earth, isMobile, maxAnisotropy = 8, pixelRati
     }
   }
 
+  // Night lights: one Black Marble tile per ≤ nightMaxZoom ancestor, shared (refcounted) by the tiles under it.
+  // Not part of a tile's readiness: until it arrives (or if it fails) the tile uses the globe's night map.
+  const nightTiles = new Map() // 'z/x/y' → { texture, users: Set<tile> }
+  const applyNight = (t, entry) => {
+    const s = t.z - entry.z
+    const k = 1 / (1 << s)
+    const u = t.mesh.material.uniforms
+    u.uNightTile.value = entry.texture
+    u.uNightTileXform.value.set(k, k, (t.x - ((t.x >> s) << s)) * k, (t.y - ((t.y >> s) << s)) * k)
+    u.uUseNightTile.value = 1
+  }
+  const acquireNight = (t) => {
+    const nz = Math.min(t.z, cfg.nightMaxZoom)
+    const nx = t.x >> (t.z - nz)
+    const ny = t.y >> (t.z - nz)
+    const k = key(nz, nx, ny)
+    let entry = nightTiles.get(k)
+    if (!entry) {
+      entry = { z: nz, texture: null, users: new Set() }
+      nightTiles.set(k, entry)
+      const url = cfg.nightUrl.replace('{z}', nz).replace('{x}', nx).replace('{y}', ny)
+      tileFetch(url, { z: nz, x: nx, y: ny })
+        .then((res) => {
+          if (!res.ok) throw new Error(`night ${res.status}`)
+          return res.blob()
+        })
+        .then((blob) => createImageBitmap(blob, { imageOrientation: 'none' }))
+        .then((bitmap) => {
+          if (nightTiles.get(k) !== entry) return bitmap.close() // all users gone meanwhile
+          const texture = new THREE.Texture(bitmap)
+          texture.flipY = false // rows top-down, like the imagery tiles
+          texture.colorSpace = THREE.SRGBColorSpace
+          texture.needsUpdate = true
+          texture.onUpdate = () => {
+            bitmap.close()
+            texture.onUpdate = null
+          }
+          entry.texture = texture
+          entry.users.forEach((u) => applyNight(u, entry))
+        })
+        .catch(() => {})
+    }
+    entry.users.add(t)
+    t.night = entry
+    if (entry.texture) applyNight(t, entry)
+  }
+  const releaseNight = (t) => {
+    const entry = t.night
+    if (!entry) return
+    t.night = null
+    entry.users.delete(t)
+    if (entry.users.size) return
+    entry.texture?.dispose()
+    nightTiles.delete(key(entry.z, t.x >> (t.z - entry.z), t.y >> (t.z - entry.z)))
+  }
+
   // Each tile = 2 parts (geometry, imagery), each ½ of an in-flight slot.
   const partDone = (t) => {
     if (t.parts <= 0) return
@@ -206,6 +264,7 @@ export function createEarthTerrain(earth, isMobile, maxAnisotropy = 8, pixelRati
       })
     )
     t.mesh.matrixAutoUpdate = true
+    acquireNight(t)
 
     const id = nextId++
     t.id = id
@@ -218,8 +277,7 @@ export function createEarthTerrain(earth, isMobile, maxAnisotropy = 8, pixelRati
       y: t.y,
       grid: cfg.grid,
       radius: R,
-      terrainUrl: cfg.terrainUrl,
-      terrainMaxZ: cfg.terrainMaxZoom,
+      terrain: TERRAIN_SOURCE,
       skirtKm: Math.max(0.05, t.groundKm / cfg.grid),
     })
 
@@ -264,6 +322,7 @@ export function createEarthTerrain(earth, isMobile, maxAnisotropy = 8, pixelRati
   }
 
   const disposeTile = (t, alreadyCounted = false) => {
+    releaseNight(t)
     if (t.state === 'loading' && !alreadyCounted) inFlight -= 0.5 * Math.max(t.parts, 0)
     if (t.mesh) {
       group.remove(t.mesh)

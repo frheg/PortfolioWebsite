@@ -278,9 +278,16 @@ export const spaceConfig = {
       // Close-up (z > imageryMaxZoom): Esri World Imagery, sub-meter. Attribution in HUD.
       closeImageryUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       imageryMaxZoom: 9,    // Esri from z10 → source seam stays far from camera
-      // AWS Terrain Tiles (Terrarium), open data.
-      terrainUrl: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
-      terrainMaxZoom: 15,
+      // Elevation (Terrarium): Mapterhorn — Copernicus GLO-30 worldwide (≤ z12) + national lidar where open
+      // (Norway 1 m → z16, 512 px tiles). Missing levels 404 → nearest ancestor (terrainSource.js).
+      terrainUrl: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp',
+      terrainMaxZoom: 17,
+      // Mapterhorn down/blocked → AWS Terrain Tiles (open data, coarser).
+      terrainFallbackUrl: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+      terrainFallbackMaxZoom: 15,
+      // Night lights on tiles: NASA GIBS VIIRS Black Marble 2016 (public domain), ≤ z8 (~500 m). Globe keeps the 4k map.
+      nightUrl: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png',
+      nightMaxZoom: 8,
       maxZoom: 18,
       maxZoomMobile: 17,
       grid: 32,             // quads per tile edge

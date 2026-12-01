@@ -148,7 +148,7 @@ export function createBuildings(group, sunDir, planetCenter, R, isMobile) {
       tiles.set(w.key, t)
       pending.set(id, t)
       inFlight += 1
-      worker.postMessage({ id, z: Z, x: w.x, y: w.y, url: urlTemplate, terrainUrl: terrainCfg.terrainUrl, terrainZ: terrainCfg.terrainMaxZoom, radius: R, imageryUrl: terrainCfg.closeImageryUrl, imgZ: w.distKm < cfg.imageryNearKm ? 16 : 15 })
+      worker.postMessage({ id, z: Z, x: w.x, y: w.y, url: urlTemplate, terrain: { url: terrainCfg.terrainUrl, maxZ: terrainCfg.terrainMaxZoom, fallbackUrl: terrainCfg.terrainFallbackUrl, fallbackMaxZ: terrainCfg.terrainFallbackMaxZoom }, radius: R, imageryUrl: terrainCfg.closeImageryUrl, imgZ: w.distKm < cfg.imageryNearKm ? 16 : 15 })
     }
     // Unload outside reach (hysteresis: only when not wanted at all).
     tiles.forEach((t, k) => {

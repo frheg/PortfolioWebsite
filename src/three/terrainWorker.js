@@ -1,51 +1,16 @@
-// Earth terrain tile builder (worker). Fetch Terrarium PNG → heights → sphere-mapped grid mesh.
+// Earth terrain tile builder (worker). Terrarium heights (terrainSource) → sphere-mapped grid mesh.
 // Frame: Earth-local km (matches SphereGeometry/equirect texture: lon 0 → +x, north → +y).
 // Positions relative to tile center (float32 precise near surface). Skirts hide LOD cracks.
-// In:  { id, z, x, y, grid, radius, terrainUrl, terrainMaxZ, skirtKm }
+// In:  { id, z, x, y, grid, radius, terrain: { url, maxZ, fallbackUrl, fallbackMaxZ }, skirtKm }
 // Out: { id, center[3], positions, normals, uvs, indices, heights, normalMap (128² RG8 slopes) } | { id, error }
 // In { cancel: id } → drop result if still pending (mesh build skipped).
-import { tileFetch } from './tileStore'
+import { loadTerrain } from './terrainSource'
 
 const mercatorLat = (yFrac) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yFrac)))
 
 function dirFromLatLon(lat, lon) {
   const c = Math.cos(lat)
   return [Math.cos(lon) * c, Math.sin(lat), -Math.sin(lon) * c]
-}
-
-// Decoded source tiles, LRU. z > terrainMaxZ tiles share their ancestor's decode.
-const heightCache = new Map()
-const HEIGHT_CACHE_MAX = 48
-
-async function loadHeightsCached(url, tile) {
-  const hit = heightCache.get(url)
-  if (hit) {
-    heightCache.delete(url)
-    heightCache.set(url, hit)
-    return hit
-  }
-  const promise = loadHeights(url, tile)
-  heightCache.set(url, promise)
-  if (heightCache.size > HEIGHT_CACHE_MAX) heightCache.delete(heightCache.keys().next().value)
-  promise.catch(() => heightCache.delete(url))
-  return promise
-}
-
-async function loadHeights(url, tile) {
-  const res = await tileFetch(url, tile) // shared by many tiles → not aborted per tile
-  if (!res.ok) throw new Error(`terrain ${res.status}`)
-  const bitmap = await createImageBitmap(await res.blob())
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  ctx.drawImage(bitmap, 0, 0)
-  const { data, width, height } = ctx.getImageData(0, 0, bitmap.width, bitmap.height)
-  bitmap.close()
-  const h = new Float32Array(width * height)
-  for (let i = 0; i < h.length; i += 1) {
-    // Terrarium: (R·256 + G + B/256) − 32768 m. Ocean floor → clamp to sea level (flat water).
-    h[i] = Math.max(0, data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768) / 1000
-  }
-  return { h, width, height }
 }
 
 function sample({ h, width, height }, u, v) {
@@ -69,17 +34,14 @@ self.onmessage = async (event) => {
     cancelled.add(event.data.cancel)
     return
   }
-  const { id, z, x, y, grid, radius, terrainUrl, terrainMaxZ, skirtKm } = event.data
+  const { id, z, x, y, grid, radius, terrain, skirtKm } = event.data
   try {
-    // Beyond terrain max zoom: sample the covering ancestor's sub-rect.
-    const tz = Math.min(z, terrainMaxZ)
+    // Deepest available source tile covering this one (an ancestor past the data's depth) → sample its sub-rect.
+    const { data: src, tz, tx, ty } = await loadTerrain(z, x, y, terrain)
     const shift = z - tz
-    const tx = x >> shift
-    const ty = y >> shift
     const span = 1 / (1 << shift)
     const offU = (x - (tx << shift)) * span
     const offV = (y - (ty << shift)) * span
-    const src = await loadHeightsCached(terrainUrl.replace('{z}', tz).replace('{x}', tx).replace('{y}', ty), { z: tz, x: tx, y: ty })
     if (cancelled.delete(id)) return
 
     const n = grid
