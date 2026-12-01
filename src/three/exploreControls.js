@@ -30,10 +30,6 @@ export function getExploreMovement() {
   return movement
 }
 
-export function getExploreInputSnapshot() {
-  return { ...movement }
-}
-
 export function getExploreBoostSnapshot() {
   return movement.boost && movement.forward && !movement.backward
 }

@@ -12,7 +12,6 @@ import { getChapterOffsets, getTravelRanges, setHomeProgress } from './scrollCha
 import { blackHoles, galaxies, nebulae } from '../data/deepSpaceObjects'
 import { getCometWorld } from './comets'
 import { diskBasis } from './neighborGalaxies'
-import { setScrollVelocity } from './scrollVelocity'
 import { beginTour, endTour, getTourState, setTourStep } from '../utils/tourState'
 import {
   addExploreLook,
@@ -772,7 +771,6 @@ export function useScrollCamera(cameraRef, routePath) {
       transTRef.current = 1
       baseFovRef.current = exploreConfig.baseFov ?? spaceConfig.renderer.fov
       scrollVelocityBlendRef.current = 0
-      setScrollVelocity(0)
     } else {
       transTRef.current = 0
       baseFovRef.current = spaceConfig.renderer.fov
@@ -1165,7 +1163,6 @@ export function useScrollCamera(cameraRef, routePath) {
     lastScrollYRef.current = scrollY
     const velocityTarget = clamp01(rawVelocity / scrollConfig.velocityBoostThreshold)
     scrollVelocityBlendRef.current += (velocityTarget - scrollVelocityBlendRef.current) * scrollConfig.velocityLerp
-    setScrollVelocity(scrollVelocityBlendRef.current)
   }
 
   // ─── Guided tour ───────────────────────────────────────────────────────────

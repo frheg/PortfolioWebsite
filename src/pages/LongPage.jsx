@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import HomePage from './HomePage'
 import ProjectsPage from './ProjectsPage'
 import JourneyPage from './JourneyPage'
@@ -13,6 +13,7 @@ import { spaceConfig } from '../three/spaceConfig'
 import { scrollToOffset } from '../utils/chapterScroll'
 import { loadGsap } from '../utils/gsapLoader'
 import { scheduleScrollTriggerRefresh } from '../utils/scrollTriggerRefresh'
+import { requestTour } from '../utils/tourState'
 
 const CHAPTER_COMPONENTS = {
   '/': HomePage,
@@ -34,6 +35,7 @@ export default function LongPage() {
   // to a section" case below — the page itself no longer has per-section
   // routes, so nothing here reacts to pathname changes.
   const location = useLocation()
+  const navigate = useNavigate()
   const chapterRefs = useRef(CHAPTERS.map(() => null))
   const gapRefs = useRef(CHAPTERS.map(() => null))
 
@@ -61,6 +63,12 @@ export default function LongPage() {
     const targetKey = location.state?.scrollToChapter
     const index = targetKey ? chapterOrder.indexOf(targetKey) : -1
     if (index >= 0) scrollToOffset(offsets[index], 'auto')
+    // Tour picked in Explore's pause menu. Camera starts it once the flight back has landed.
+    // State cleared → a reload doesn't start it again.
+    if (location.state?.startTour) {
+      requestTour()
+      navigate('/', { replace: true, state: null })
+    }
 
     const observer = new ResizeObserver(() => measureAndPublish())
     observer.observe(document.documentElement)

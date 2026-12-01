@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import selfPortrait from '../assets/Pictures/SelfPortrait-1400.webp'
-import { Link } from 'react-router-dom'
 import profile from '../data/profile.json'
+import { scrollToChapter } from '../utils/chapterScroll'
 import { loadGsap } from '../utils/gsapLoader'
 import { prefersReducedMotion } from '../utils/motion'
 import { scheduleScrollTriggerRefresh } from '../utils/scrollTriggerRefresh'
@@ -91,18 +91,21 @@ export default function Intro() {
           </div>
 
           <div ref={ctaRef} className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3">
-            <Link
-              to={profile.hero.primaryCtaHref}
+            {/* Chapter keys, not routes: sections all live on '/' (same scroll as FloatingNav). */}
+            <button
+              type="button"
+              onClick={() => scrollToChapter(profile.hero.primaryCtaChapter)}
               className="inline-flex min-h-12 items-center justify-center rounded-full border border-cyan-300/50 bg-cyan-300/15 px-6 py-3 text-sm font-semibold text-cyan-50 transition hover:-translate-y-0.5 hover:border-cyan-200 hover:bg-cyan-300/25 sm:min-h-0"
             >
               {profile.hero.primaryCtaLabel}
-            </Link>
-            <Link
-              to={profile.hero.secondaryCtaHref}
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToChapter(profile.hero.secondaryCtaChapter)}
               className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/15 bg-black/20 px-6 py-3 text-sm font-semibold text-slate-100 transition hover:-translate-y-0.5 hover:border-cyan-300/40 hover:text-cyan-100 sm:min-h-0"
             >
               {profile.hero.secondaryCtaLabel}
-            </Link>
+            </button>
           </div>
 
           <div ref={factsRef} className="flex flex-wrap gap-2 sm:gap-3">

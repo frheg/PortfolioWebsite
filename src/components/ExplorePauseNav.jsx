@@ -2,7 +2,9 @@
 // no persistent navbar of its own (FloatingNav is hidden there so it doesn't
 // clutter the flight view), so this is how you get back to the main page
 // from it. The 5 content items navigate to '/' and ask LongPage to
-// deep-link straight to that section (see LongPage's mount effect).
+// deep-link straight to that section (see LongPage's mount effect). The tour
+// can't be requested from here (the camera drops it on /explore), so it rides
+// along as Link state and LongPage requests it once '/' is mounted.
 import { Link, NavLink } from 'react-router-dom'
 import { navLinks } from '../content/navLinks'
 import NavIcon from './NavIcon'
@@ -25,6 +27,18 @@ export default function ExplorePauseNav() {
             <NavIcon name={item.icon} className="h-4 w-4" />
             <span>{item.label}</span>
           </NavLink>
+        ) : item.action === 'tour' ? (
+          <Link
+            key={item.action}
+            to="/"
+            state={{ startTour: true }}
+            aria-label={item.ariaLabel}
+            title={item.ariaLabel}
+            className={`${ITEM_CLASS} ${INACTIVE_CLASS}`}
+          >
+            <NavIcon name={item.icon} className="h-4 w-4" />
+            <span>{item.label}</span>
+          </Link>
         ) : (
           <Link
             key={item.chapterKey}

@@ -5,9 +5,9 @@
     "eyebrow": "Masterstudent i programvareutvikling",
     "description": "For tiden jobber jeg mest med praktisk anvendelse av AI både i jobb og på fritiden, hvor jeg eksperimenterer med lokale LLMer, agentiske systemer og bruk av disse. Jeg liker også å holde meg oppdatert på det aller nyeste innen AI/ML.",
     "primaryCtaLabel": "Se prosjektene mine",
-    "primaryCtaHref": "/projects",
+    "primaryCtaChapter": "/projects",
     "secondaryCtaLabel": "Ta kontakt",
-    "secondaryCtaHref": "/contact"
+    "secondaryCtaChapter": "/contact"
   },
   "quickFacts": [
     "Masterstudent i programvareutvikling",
