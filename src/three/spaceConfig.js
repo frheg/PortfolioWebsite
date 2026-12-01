@@ -366,6 +366,9 @@ export const spaceConfig = {
     bloomThreshold: 3,      // HDR linear, max channel. Only sun/very bright cores bloom.
     bloomStrength: 0.4,
     maxAtmospheres: 2,
+    streakLength: 0.55,     // warp streak length × distance from the vanishing point (at full warp)
+    streakMaxLength: 0.35,  // cap, × screen height
+
   },
 
   galaxy: {

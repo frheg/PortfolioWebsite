@@ -5,6 +5,8 @@ import { getRenderScale } from './frameGovernor'
 import { spaceConfig } from './spaceConfig'
 
 const cfg = spaceConfig.postFx
+const STREAK_TAPS = 8 // per pass (two passes, ×8 spacing → 64 effective steps)
+const STREAK_MAX_LEN = cfg.streakMaxLength.toFixed(3)
 
 export const FULLSCREEN_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -54,9 +56,46 @@ void main() {
 }
 `
 
+// Warp streaks: radial blur toward the vanishing point (direction of travel), half res, two passes.
+// Pass 1 covers the first 1/8 of the streak, pass 2 (reading pass 1) the whole length at 8× the spacing →
+// pass 1 fills pass 2's gaps: continuous streak from 16 taps. Taps jittered per pixel (no banding), weighted
+// toward the head (the object stays put, its trail fades toward the centre). Pass 1 adds bloom → glows streak too.
+const STREAK_FRAG = /* glsl */ `
+uniform sampler2D uSrc;
+uniform sampler2D uBloom;
+uniform float uBloomStrength; // pass 1: bloom mixed in; pass 2: 0
+uniform vec2 uCenter;
+uniform float uLen;           // streak length / distance to centre
+uniform float uSpan;          // fraction of the full length this pass covers
+uniform float uAspect;
+varying vec2 vUv;
+const float TAPS = ${STREAK_TAPS}.0;
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec2 toC = uCenter - vUv;
+  float r = length(toC * vec2(uAspect, 1.0)); // screen-proportional distance → cap is the same on both axes
+  float L = min(r * uLen, ${STREAK_MAX_LEN}) * uSpan;
+  vec2 stepUv = toC / max(r, 1e-5) * L / TAPS;
+  float j = ign(gl_FragCoord.xy);
+  vec3 acc = vec3(0.0);
+  float wsum = 0.0;
+  for (int i = 0; i < ${STREAK_TAPS}; i++) {
+    float t = float(i) + j;
+    vec2 uv = vUv + stepUv * t;
+    float w = 1.0 - 0.8 * t / TAPS;
+    vec3 s = texture2D(uSrc, uv).rgb;
+    if (uBloomStrength > 0.0) s += texture2D(uBloom, uv).rgb * uBloomStrength;
+    acc += s * w;
+    wsum += w;
+  }
+  gl_FragColor = vec4(acc / wsum, 1.0);
+}
+`
+
 const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D uSrc;
 uniform sampler2D uBloom;
+uniform sampler2D uStreak;
 uniform float uBloomStrength;
 uniform vec2 uWarpCenter;
 uniform float uWarp;
@@ -65,16 +104,14 @@ uniform float uMist;    // speed mist 0..1 (blurred bloom pyramid as haze)
 uniform float uAspect;
 varying vec2 vUv;
 void main() {
-  vec3 c = texture2D(uSrc, vUv).rgb;
-  if (uWarp > 0.001) {
-    // Streaks: average along ray to vanishing point (direction of travel).
-    vec2 d = (vUv - uWarpCenter) * uWarp * 0.06;
-    vec3 acc = c;
-    for (int i = 1; i < 10; i++) acc += texture2D(uSrc, vUv - d * float(i)).rgb;
-    c = mix(c, acc / 10.0 * 1.15, smoothstep(0.0, 0.25, length(vUv - uWarpCenter)));
-  }
   vec3 bloom = texture2D(uBloom, vUv).rgb;
-  c += bloom * uBloomStrength;
+  vec3 c = texture2D(uSrc, vUv).rgb + bloom * uBloomStrength;
+  if (uWarp > 0.001) {
+    // Streaked image takes over away from the vanishing point; centre stays sharp (where you're heading).
+    float r = length((vUv - uWarpCenter) * vec2(uAspect, 1.0));
+    float m = smoothstep(0.03, 0.4, r) * clamp(uWarp * 1.4, 0.0, 1.0);
+    c = mix(c, texture2D(uStreak, vUv).rgb * 1.08, m * 0.9);
+  }
   if (uMist > 0.001) {
     // Soft veil: lean toward the blurred image + faint cool haze, edges more than center (flight-through-dust feel).
     vec2 q = vUv - 0.5;
@@ -133,12 +170,23 @@ export function createPostFx(quality) {
   const ping = [new THREE.WebGLRenderTarget(4, 4, hdr), new THREE.WebGLRenderTarget(4, 4, hdr)]
   const mips = Array.from({ length: cfg.bloomLevels }, () => new THREE.WebGLRenderTarget(4, 4, hdr))
   const ups = Array.from({ length: cfg.bloomLevels - 1 }, () => new THREE.WebGLRenderTarget(4, 4, hdr))
+  const streaks = [new THREE.WebGLRenderTarget(4, 4, hdr), new THREE.WebGLRenderTarget(4, 4, hdr)] // half res
 
   const downMat = pass(DOWN_FRAG, { uSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: -1 } })
   const upMat = pass(UP_FRAG, { uSrc: { value: null }, uPrev: { value: null }, uTexel: { value: new THREE.Vector2() } })
+  const streakMat = pass(STREAK_FRAG, {
+    uSrc: { value: null },
+    uBloom: { value: null },
+    uBloomStrength: { value: 0 },
+    uCenter: { value: new THREE.Vector2(0.5, 0.5) },
+    uLen: { value: 0 },
+    uSpan: { value: 1 },
+    uAspect: { value: 1 },
+  })
   const compositeMat = pass(COMPOSITE_FRAG, {
     uSrc: { value: null },
     uBloom: { value: null },
+    uStreak: { value: null },
     uBloomStrength: { value: 0 },
     uWarpCenter: { value: new THREE.Vector2(0.5, 0.5) },
     uWarp: { value: 0 },
@@ -162,6 +210,7 @@ export function createPostFx(quality) {
     if (sceneTarget.width === size.x && sceneTarget.height === size.y) return
     sceneTarget.setSize(size.x, size.y)
     ping.forEach((t) => t.setSize(size.x, size.y))
+    streaks.forEach((t) => t.setSize(Math.max(1, Math.round(size.x / 2)), Math.max(1, Math.round(size.y / 2))))
     let w = size.x
     let h = size.y
     mips.forEach((t, i) => {
@@ -220,14 +269,34 @@ export function createPostFx(quality) {
       bloomTex = up
     }
 
+    const bloomStrength = quality.bloom ? cfg.bloomStrength : 0
+    const aspect = size.x / Math.max(size.y, 1)
+    if (warp.strength > 0.001) {
+      // Pass 1: first 1/8 of the length from the scene (+ bloom). Pass 2: full length from pass 1.
+      const u = streakMat.uniforms
+      u.uCenter.value.copy(warp.center)
+      u.uLen.value = warp.strength * cfg.streakLength
+      u.uAspect.value = aspect
+      u.uSrc.value = src
+      u.uBloom.value = bloomTex
+      u.uBloomStrength.value = bloomStrength
+      u.uSpan.value = 1 / STREAK_TAPS
+      fs.draw(renderer, streakMat, streaks[0])
+      u.uSrc.value = streaks[0].texture
+      u.uBloomStrength.value = 0
+      u.uSpan.value = 1
+      fs.draw(renderer, streakMat, streaks[1])
+    }
+
     compositeMat.uniforms.uSrc.value = src
     compositeMat.uniforms.uBloom.value = bloomTex
-    compositeMat.uniforms.uBloomStrength.value = quality.bloom ? cfg.bloomStrength : 0
+    compositeMat.uniforms.uStreak.value = streaks[1].texture
+    compositeMat.uniforms.uBloomStrength.value = bloomStrength
     compositeMat.uniforms.uWarp.value = warp.strength
     compositeMat.uniforms.uWarpCenter.value.copy(warp.center)
     compositeMat.uniforms.uTunnel.value = warp.tunnel ?? 0
     compositeMat.uniforms.uMist.value = warp.mist ?? 0
-    compositeMat.uniforms.uAspect.value = size.x / Math.max(size.y, 1)
+    compositeMat.uniforms.uAspect.value = aspect
     fs.draw(renderer, compositeMat, null)
   }
 
@@ -236,7 +305,8 @@ export function createPostFx(quality) {
     ping.forEach((t) => t.dispose())
     mips.forEach((t) => t.dispose())
     ups.forEach((t) => t.dispose())
-    ;[downMat, upMat, compositeMat].forEach((m) => m.dispose())
+    streaks.forEach((t) => t.dispose())
+    ;[downMat, upMat, streakMat, compositeMat].forEach((m) => m.dispose())
     black.dispose()
     fs.dispose()
   }
