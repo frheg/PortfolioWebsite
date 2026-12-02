@@ -34,7 +34,7 @@ export const nebulae = [
     key: 'rosette',
     name: 'Rosettåken',
     type: 'emission',
-    ra: 97.98, dec: 4.95, dist: 1600, radius: 20, seed: 53, clusterStars: 6, hollow: true,
+    ra: 97.98, dec: 4.95, dist: 1600, radius: 15, seed: 53, clusterStars: 6, hollow: true,
     facts: ['Avstand: ~5 200 lysår', 'Diameter: ~130 lysår', 'Hulrom blåst ut av hop NGC 2244', 'Formet som en rose'],
   },
   {
@@ -224,6 +224,27 @@ export const starSystems = [
     ra: 346.6223, dec: -5.0414, dist: 12.43, absMag: 18.3, temp: 2566, radiusSun: 0.1192,
     facts: ['Rød dverg med sju jordstore planeter', 'Tre av dem i den beboelige sonen', 'Planetene går rundt på 1,5–19 dager', 'Avstand: ~40 lysår'],
   },
+  // Exoplanet hosts too faint for HYG (planets: exoplanets.js). NASA Exoplanet Archive: position, distance, V, Teff, radius.
+  {
+    key: 'wasp12', name: 'WASP-12',
+    ra: 97.636645, dec: 29.6722662, dist: 427.2, absMag: 3.42, temp: 6265, radiusSun: 1.69,
+    facts: ['Gulhvit stjerne som spiser sin egen planet', 'Avstand: ~1 390 lysår'],
+  },
+  {
+    key: 'kepler186', name: 'Kepler-186',
+    ra: 298.652736, dec: 43.9549884, dist: 177.6, absMag: 8.89, temp: 3755, radiusSun: 0.523,
+    facts: ['Rød dverg med fem steinplaneter', 'Avstand: ~580 lysår'],
+  },
+  {
+    key: 'kepler452', name: 'Kepler-452',
+    ra: 296.003752, dec: 44.2775861, dist: 551.7, absMag: 4.83, temp: 5757, radiusSun: 1.11,
+    facts: ['Sollignende stjerne, ~6 milliarder år gammel', 'Avstand: ~1 800 lysår'],
+  },
+  {
+    key: 'k218', name: 'K2-18',
+    ra: 172.560141, dec: 7.5878315, dist: 38.03, absMag: 10.58, temp: 3457, radiusSun: 0.411,
+    facts: ['Rød dverg i Løven', 'Avstand: ~124 lysår'],
+  },
 ]
 
 // Pulsars: neutron stars with sweeping beams. periodS: real spin. Beams drawn at a slow visual rate.
@@ -242,6 +263,11 @@ export const pulsars = [
     key: 'sgr1806', name: 'SGR 1806-20', magnetar: true,
     ra: 272.164, dec: -20.411, dist: 8700, periodS: 7.55, seed: 7,
     facts: ['Magnetar: magnetfelt ~10¹¹ tesla', 'Kjempeutbrudd 27. desember 2004 nådde Jordens atmosfære', 'Roterer én gang hvert 7,5 sekund', 'Avstand: ~28 000 lysår'],
+  },
+  {
+    key: 'lich', name: 'Lich (PSR B1257+12)',
+    ra: 195.0149029, dec: 12.6823534, dist: 600, periodS: 0.006219, seed: 11,
+    facts: ['Millisekundpulsar: roterer 161 ganger i sekundet', 'Her ble de første eksoplanetene funnet (1992)', 'Avstand: ~2 000 lysår'],
   },
 ]
 

@@ -431,6 +431,36 @@ export const spaceConfig = {
       labelNearPc: 4,       // ...or closer than this
       promoteDistancePc: 0.05, // nearest star → real sphere + label inside this (~10 000 AU)
     },
+    // Real nebula photos (nebulaPhotos.js): layered billboards seen from the Earth side, 3D cloud from elsewhere.
+    nebulaPhotos: {
+      gain: 1,               // photo brightness (display-stretched sRGB → scene)
+      cloudGain: 1,          // photo-shaped side-view cloud × deepSpace.nebulaGain
+      occlusion: 0.92,       // how much the photo hides the sky behind it
+      sideDeg: [25, 50],     // view angle off the Earth axis: photo full → gone (3D cloud takes over)
+      nearHalfWidths: [0.08, 0.2], // closer than this (× half width) → photo gone (fly into the cloud)
+      loadPx: 40,            // load when the photo's half width is this many px
+      insetLoadPx: 60,       // close-ups: later, fade in over ×2
+      minPx: 8,              // fade in from this half width (× 4)
+      releaseS: 4,           // unload after this long unwanted
+      fadeRate: 3,           // 1/s
+    },
+    // Exoplanet systems (exoplanets.js): built near their host star.
+    exoplanets: {
+      activatePc: 0.03,      // build within this of the host (~6 000 AU), drop beyond × 1.3
+      checkIntervalS: 0.5,
+      lightIntensity: 6,     // host light = Teff colour × this (Sun: 6)
+      pulsarLight: [1.2, 1.4, 2], // pulsar planets: faint bluish glow from the neutron star
+      beaconPx: 2.5,
+      beaconColor: 0xcdd6f4,
+      orbitSegments: 256,
+      orbitColor: 0x89b4fa,
+      orbitOpacity: 0.16,
+      orbitFade: [60, 400],  // camera distance from host in orbit radii: line full → gone
+      labelRangeOrbits: 40,  // planet name within this × its orbit radius
+      labelRangeMinAu: 2,
+      lockedBelowDays: 30,   // tidally locked (one face to the star)
+      diskGain: 0.6,
+    },
     // Constellation figures (constellations.js): faint lines + names, seen from near Earth only.
     constellations: {
       color: [0.55, 0.7, 1],

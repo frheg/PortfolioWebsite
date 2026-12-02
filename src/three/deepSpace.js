@@ -4,9 +4,12 @@
 //   dark → absorbing dust blob (drawn last, dims what's behind).
 // Black hole: body (shadow radius) for collision/speed, optional accretion disk mesh (km, anchored).
 // Shadow + bending drawn by lensPass.js.
+// Iconic nebulae also get a real photo (nebulaPhotos.js): it replaces the cloud inside its footprint via the handle.
 import * as THREE from 'three'
 import { spaceConfig } from './spaceConfig'
 import { nebulae, blackHoles, pulsars, starSystems } from '../data/deepSpaceObjects'
+import { nebulaPhotos } from '../data/nebulaPhotos'
+import { exoplanetHostFacts } from '../data/exoplanets'
 import { GALAXY_CENTER_PC, PC_KM, SUN_ABS_MAG, SUN_RADIUS_KM, raDecToScene, temperatureToRgb } from './galaxyFrame'
 import { origin, trackAnchor, untrackAnchor } from './floatingOrigin'
 import { createStarPoints, starUniforms } from './starMaterial'
@@ -296,6 +299,7 @@ function buildNebula(def, isMobile) {
   }
   const dark = def.type === 'dark'
   const points = createSpriteCloud(positions, sizes, tints, chunk, dark ? cfg.darkOpacity : cfg.nebulaGain / Math.max(overlap, 1), dark)
+  const baseTints = tints.slice()
 
   // Embedded stars: hot young cluster (emission) or central remnant.
   const rand = mulberry32(def.seed)
@@ -331,9 +335,43 @@ function buildNebula(def, isMobile) {
       const k = distKm / (def.radius * PC_KM)
       return (1 - THREE.MathUtils.smoothstep(k, 150, 260)) * THREE.MathUtils.smoothstep(k, 1.2, 2.5)
     },
-    facts: def.facts,
+    facts: [...def.facts, ...photoCredits(def.key)],
   }
-  return { points, starPoints, poi }
+
+  // Photo takeover: own sprites fade out inside the footprint (weight 0..1 per local pc point), the photo-shaped
+  // cloud fills it and fades out while the photo itself shows (setPhotoFade).
+  let photoCloud = null
+  const handle = {
+    def,
+    chunk,
+    dark,
+    setFootprint(weightAt) {
+      const a = points.geometry.attributes.tint
+      for (let i = 0; i < n; i += 1) {
+        a.array[i * 4 + 3] = baseTints[i * 4 + 3] * (1 - weightAt(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]))
+      }
+      a.needsUpdate = true
+    },
+    setPhotoCloud(cloud) {
+      photoCloud = cloud
+      photoCloud.userData.baseGain = cloud.material.uniforms.uGain.value
+    },
+    setPhotoFade(f) {
+      if (photoCloud) photoCloud.material.uniforms.uGain.value = photoCloud.userData.baseGain * (1 - f)
+    },
+    get photoCloud() {
+      return photoCloud
+    },
+  }
+  return { points, starPoints, poi, handle }
+}
+
+// Mandatory photo credits (CC BY 4.0) with the facts of every nebula a photo (or its inset) covers.
+function photoCredits(key) {
+  const covers = (photo) => Boolean(photo.targets?.[key])
+  return nebulaPhotos
+    .filter((photo) => covers(photo) || (photo.inset && covers(nebulaPhotos.find((p) => p.key === photo.inset))))
+    .map((photo) => `Bilde: ${photo.credit}`)
 }
 
 // ─── black holes ─────────────────────────────────────────────────────────────
@@ -546,7 +584,7 @@ function buildPulsar(def) {
     radius: len * 0.2,
     labelRange: 3000 * PC_KM,
     factsRange: len * 30,
-    facts: def.facts,
+    facts: [...def.facts, ...exoplanetHostFacts({ pulsar: def.key })],
   }
   return { anchor, spin, world, beacon, body, poi, visualHz, geometry, material, beaconGeo: geo }
 }
@@ -580,7 +618,7 @@ function buildStarSystem(def, sunTexture) {
     radius: radiusKm,
     labelRange: 30 * PC_KM,
     factsRange: 0.5 * PC_KM,
-    facts: def.facts,
+    facts: [...def.facts, ...exoplanetHostFacts({ system: def.key })],
   }
   return { anchor, tiltGroup, lod, world, point, body, poi }
 }
@@ -594,6 +632,7 @@ function starRadiusKm(absMag, temp) {
 export function createDeepSpace(scene, isMobile) {
   const neb = nebulae.map((def) => buildNebula(def, isMobile))
   neb.forEach(({ points, starPoints }) => scene.add(points, starPoints))
+  const nebulaHandles = new Map(neb.map(({ handle }) => [handle.def.key, handle]))
 
   const holes = blackHoles.map(buildBlackHole)
   holes.forEach((bh) => {
@@ -643,9 +682,11 @@ export function createDeepSpace(scene, isMobile) {
   }
 
   const dispose = () => {
-    neb.forEach(({ points, starPoints }) => {
+    neb.forEach(({ points, starPoints, handle }) => {
       scene.remove(points, starPoints)
-      ;[points, starPoints].forEach((p) => {
+      const extra = handle.photoCloud ? [handle.photoCloud] : []
+      extra.forEach((p) => scene.remove(p))
+      ;[points, starPoints, ...extra].forEach((p) => {
         p.geometry.dispose()
         p.material.dispose()
       })
@@ -683,5 +724,5 @@ export function createDeepSpace(scene, isMobile) {
     setDeepBodies([])
   }
 
-  return { update, dispose, blackHoles: holes }
+  return { update, dispose, blackHoles: holes, nebulae: nebulaHandles }
 }

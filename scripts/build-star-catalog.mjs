@@ -31,6 +31,9 @@ const EXTRA = {
   54461: { dist: 2300, name: 'V371 Carinae' }, // near the Carina Nebula
 }
 
+// Exoplanet hosts with neither proper name nor designation in HYG → named so they label, promote and get planets.
+const HOST_NAMES = { 98505: 'HD 189733', 108859: 'HD 209458', 114189: 'HR 8799' }
+
 const GREEK = {
   Alp: 'α', Bet: 'β', Gam: 'γ', Del: 'δ', Eps: 'ε', Zet: 'ζ', Eta: 'η', The: 'θ', Iot: 'ι', Kap: 'κ', Lam: 'λ', Mu: 'μ',
   Nu: 'ν', Xi: 'ξ', Omi: 'ο', Pi: 'π', Rho: 'ρ', Sig: 'σ', Tau: 'τ', Ups: 'υ', Phi: 'φ', Chi: 'χ', Psi: 'ψ', Ome: 'ω',
@@ -76,7 +79,7 @@ for await (const line of rl) {
     pos: equatorialToScene(...eq),
     absMag,
     temp: Math.round(Math.min(Math.max(bvToTemperature(Number.isFinite(bv) ? bv : DEFAULT_BV), 1500), 50000)),
-    proper: f[header.proper] || extra?.name || '',
+    proper: f[header.proper] || extra?.name || HOST_NAMES[f[header.hip]] || '',
     hip: f[header.hip],
     hd: f[header.hd],
     bayer: f[header.bayer],

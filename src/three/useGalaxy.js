@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { spaceConfig } from './spaceConfig'
 import { createGalaxyVolume } from './galaxyVolume'
 import { createDeepSpace } from './deepSpace'
+import { createNebulaPhotos } from './nebulaPhotos'
 import { createNeighborGalaxies } from './neighborGalaxies'
 import { createLocalUniverse } from './localUniverse'
 import { createStarClusters } from './starClusters'
@@ -20,6 +21,8 @@ import { createStarSectors } from './starSectors'
 import { createStarPoints, starUniforms, updateStarUniforms } from './starMaterial'
 import { loadStarCatalog } from './starCatalog'
 import { createConstellations, loadConstellations } from './constellations'
+import { createExoplanets } from './exoplanets'
+import { exoplanetHostFacts } from '../data/exoplanets'
 import { nearestStar } from './starRuntime'
 import { setPoiGroup } from './solarSystemRuntime'
 import { origin } from './floatingOrigin'
@@ -68,6 +71,7 @@ function namedStarPois(catalog, memberOf) {
       },
       facts: [
         ...(starFacts[n]?.facts ?? []),
+        ...exoplanetHostFacts({ catalog: n }),
         ...(memberOf?.has(i) ? [`Stjernebilde: ${memberOf.get(i)}`] : []),
         `Avstand fra Solen: ${fmt((distPc * PC_KM) / LY_KM, 1)} lysår`,
         `Spektralklasse: ${spectralClass(T)}`,
@@ -93,6 +97,7 @@ export function useGalaxy(sceneRef, rendererRef) {
     const volume = createGalaxyVolume(isMobile)
     const sectors = createStarSectors(scene, magLimit)
     const deepSpace = createDeepSpace(scene, isMobile)
+    const nebulaPhotos = createNebulaPhotos(scene, renderer, deepSpace.nebulae, isMobile)
     const neighbors = createNeighborGalaxies(scene, isMobile)
     const localUniverse = createLocalUniverse(scene, isMobile)
     const clusters = createStarClusters(scene, isMobile)
@@ -111,7 +116,7 @@ export function useGalaxy(sceneRef, rendererRef) {
     const sunPoint = createStarPoints(sunGeometry, CHUNK_AT_SUN)
     scene.add(sunPoint)
 
-    const state = { volume, sectors, deepSpace, lens, post, atmospheres, promoter, fade, catalog: null, catalogPoints: null, nearestTimer: 0, disposed: false }
+    const state = { volume, sectors, deepSpace, nebulaPhotos, lens, post, atmospheres, promoter, fade, catalog: null, catalogPoints: null, nearestTimer: 0, disposed: false }
     stateRef.current = state
 
     // Figures are optional: the catalog still loads if they fail.
@@ -124,6 +129,7 @@ export function useGalaxy(sceneRef, rendererRef) {
         state.catalogPoints = createStarPoints(catalog.geometry, CHUNK_AT_SUN)
         scene.add(state.catalogPoints)
         setPoiGroup('stars', namedStarPois(catalog))
+        state.exoplanets = createExoplanets(scene, catalog)
         const figs = await figures
         if (state.disposed || !figs) return
         state.constellations = createConstellations(scene, catalog, figs)
@@ -138,6 +144,7 @@ export function useGalaxy(sceneRef, rendererRef) {
       neighbors.dispose()
       localUniverse.dispose()
       clusters.dispose()
+      nebulaPhotos.dispose()
       deepSpace.dispose()
       lens.dispose()
       post.dispose()
@@ -145,6 +152,7 @@ export function useGalaxy(sceneRef, rendererRef) {
       promoter.dispose()
       fade.dispose()
       state.constellations?.dispose()
+      state.exoplanets?.dispose()
       scene.remove(sunPoint)
       sunGeometry.dispose()
       sunPoint.material.dispose()
@@ -171,7 +179,9 @@ export function useGalaxy(sceneRef, rendererRef) {
     camPc.current.copy(origin).divideScalar(PC_KM)
     state.sectors.update(deltaSeconds, camPc.current)
     state.deepSpace.update(deltaSeconds)
+    state.nebulaPhotos.update(deltaSeconds)
     state.constellations?.update(deltaSeconds, isExplore)
+    state.exoplanets?.update(deltaSeconds)
     state.promoter.update(deltaSeconds, nearestStar, starUniforms.uFocalPx.value)
 
     state.nearestTimer -= deltaSeconds

@@ -698,6 +698,24 @@ export default function ExploreHud() {
           >
             Stjernebilder: d3-celestial · © Olaf Frohn, BSD
           </a>
+          <a
+            href="https://esahubble.org/copyright/"
+            target="_blank"
+            rel="noreferrer"
+            data-explore-control
+            className="pointer-events-auto hidden text-[0.58rem] uppercase tracking-[0.12em] text-cyan-100/35 hover:text-cyan-100/70 md:block phone:hidden"
+          >
+            Tåkefoto: ESA/Hubble, ESO, NOIRLab · CC BY 4.0
+          </a>
+          <a
+            href="https://exoplanetarchive.ipac.caltech.edu"
+            target="_blank"
+            rel="noreferrer"
+            data-explore-control
+            className="pointer-events-auto hidden text-[0.58rem] uppercase tracking-[0.12em] text-cyan-100/35 hover:text-cyan-100/70 md:block phone:hidden"
+          >
+            Eksoplaneter: NASA Exoplanet Archive
+          </a>
         </div>
 
         {/* Attitude */}

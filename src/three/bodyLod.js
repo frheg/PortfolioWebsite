@@ -18,6 +18,7 @@ const sharedLight = {
 // Lambert, matches old MeshStandard (rough 1, metal 0) diffuse term. World space.
 const SHADE_GLSL = /* glsl */ `
 uniform sampler2D map;
+uniform vec3 uGlow;     // own light (molten / hot surfaces), × texture brightness. Unset → 0.
 uniform vec3 uSunDir;
 uniform vec3 uSunLight;
 uniform vec3 uAmbientLight;
@@ -90,8 +91,9 @@ vec3 shadeBodyShadowed(vec3 albedo, vec3 nW, vec3 upW) {
 
 vec3 shadeBody(vec3 albedo, vec3 nW) {
   if (uEmissive > 0.5) return mix(albedo, vec3(dot(albedo, vec3(0.3, 0.59, 0.11))) * uTint * 1.6, uTintMix);
+  albedo = mix(albedo, albedo * uTint, uTintMix); // exoplanets: recoloured stand-in maps
   float ndl = max(dot(nW, uSunDir), 0.0);
-  return albedo * (uSunLight * ndl + uAmbientLight) * RECIPROCAL_PI;
+  return albedo * (uSunLight * ndl + uAmbientLight) * RECIPROCAL_PI + uGlow * (0.35 + 0.65 * dot(albedo, vec3(0.3, 0.59, 0.11)));
 }
 `
 
@@ -413,13 +415,19 @@ function smoothstep(edge0, edge1, x) {
 const _toCam = new THREE.Vector3()
 const _q = new THREE.Quaternion()
 const _m4 = new THREE.Matrix4()
+const _lit = new THREE.Vector3()
+const ORIGIN = new THREE.Vector3()
 
 /**
  * Builds mesh (in tiltGroup), impostor + dot (in anchor) for one body.
  * Returns { mesh, update(world, origin, focalPx) }. Caller owns mesh.rotation.
  */
+// def.lightFrom (world km Vector3, live): lit by that star instead of the Sun; def.lightColor: its light (rgb, linear);
+// def.glow: own light (rgb). def.tint: emissive → star colour; lit → albedo × tint.
 export function createBodyLod(def, map, anchor, tiltGroup, ring = null) {
   const emissive = { value: def.emissive ? 1 : 0 }
+  const light = def.lightColor ? { uSunLight: { value: new THREE.Color(...def.lightColor) } } : {}
+  const glow = { value: new THREE.Color(...(def.glow ?? [0, 0, 0])) }
   const tint = { value: new THREE.Color(...(def.tint ?? [1, 1, 1])) }
   const tintMix = { value: def.tint ? 1 : 0 }
   const nightMap = { value: def.nightMap ?? null }
@@ -450,6 +458,8 @@ export function createBodyLod(def, map, anchor, tiltGroup, ring = null) {
         uUseNightTile: { value: 0 },
         uNightTileXform: { value: new THREE.Vector4(1, 1, 0, 0) },
         ...sharedLight,
+        ...light,
+        uGlow: glow,
       },
       vertexShader: MESH_VERT,
       fragmentShader: MESH_FRAG,
@@ -477,6 +487,8 @@ export function createBodyLod(def, map, anchor, tiltGroup, ring = null) {
         uRadius: { value: def.radius },
         uFade: fade,
         ...sharedLight,
+        ...light,
+        uGlow: glow,
       },
       vertexShader: IMPOSTOR_VERT,
       fragmentShader: IMPOSTOR_FRAG,
@@ -499,7 +511,7 @@ export function createBodyLod(def, map, anchor, tiltGroup, ring = null) {
     const dist = _toCam.length()
     const radiusPx = dist > def.radius ? (def.radius / dist) * focalPx : Infinity
 
-    if (!def.emissive) sunDir.value.copy(world).negate().normalize() // sun at world 0
+    if (!def.emissive) sunDir.value.copy(def.lightFrom ?? ORIGIN).sub(world).normalize() // default: sun at world 0
     else {
       // Eye adaptation: small disc → hot HDR (bloom glare); disc filling view → exposure down (surface detail, no veil).
       time.value = performance.now() / 1000
@@ -527,7 +539,8 @@ export function createBodyLod(def, map, anchor, tiltGroup, ring = null) {
     impostor.visible = !meshTier && t > 0.001
 
     if (dot) {
-      const phaseCos = def.emissive ? 1 : -_toCam.dot(world) / Math.max(dist * world.length(), 1e-9)
+      _lit.copy(world).sub(def.lightFrom ?? ORIGIN)
+      const phaseCos = def.emissive ? 1 : -_toCam.dot(_lit) / Math.max(dist * _lit.length(), 1e-9)
       const lit = def.emissive ? 1 : THREE.MathUtils.lerp(lodCfg.dotNightFloor, 1, (1 + phaseCos) / 2)
       const far = 1 - smoothstep(lodCfg.dotFadeFar[0], lodCfg.dotFadeFar[1], dist)
       const dotAlpha = (1 - t) * lit * far
