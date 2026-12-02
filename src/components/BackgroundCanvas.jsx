@@ -73,7 +73,7 @@ export default function BackgroundCanvas() {
       scrollCamRef.current.update?.(deltaSeconds)
       syncAnchors()
       camera.updateMatrixWorld()
-      galaxyRef.current.update?.(deltaSeconds, camera, renderer)
+      galaxyRef.current.update?.(deltaSeconds, camera, renderer, exploreRef.current)
 
       galaxyRef.current.render?.(renderer, scene, camera, deltaSeconds)
 

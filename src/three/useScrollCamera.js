@@ -31,6 +31,7 @@ import { setCameraSpeed, setCameraThrottle, setMist, setTunnel, setWarp } from '
 import { origin } from './floatingOrigin'
 import { nearestStar } from './starRuntime'
 import { setWormholeApproach, triggerWormhole } from './wormholeRuntime'
+import { cycleInfoLevel } from './infoLevel'
 import { AU_KM, GALAXY_AXES, GALAXY_CENTER_PC, PC_KM, SUN_RADIUS_KM, galaxyKpcToScene, raDecToScene } from './galaxyFrame'
 
 const { pageStops, scroll: scrollConfig, explore: exploreConfig, tour: tourConfig, transitionLerp } = spaceConfig.camera
@@ -619,6 +620,13 @@ export function useScrollCamera(cameraRef, routePath) {
 
       // Ignore all other input while paused
       if (isExplorePaused()) return
+
+      // Info level: Alt → Mindre → Ren visning (not Ctrl/Cmd+C)
+      if (event.code === 'KeyC' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault()
+        cycleInfoLevel()
+        return
+      }
 
       const action = getExploreAction(event)
       if (action) {

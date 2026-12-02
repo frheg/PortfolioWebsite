@@ -1,4 +1,5 @@
-// Star clusters. Open (Pleiades, Hyades): name only, members are real catalog stars.
+// Star clusters. Open within catalog reach (Pleiades, Hyades, M44, M7): name only, members are real catalog stars.
+// Open beyond it (count set: Double Cluster, Jewel Box, M11): generated young population, same build as globulars.
 // Globular: generated old population in a Plummer sphere (real centre, distance, half-light radius) — resolved stars
 // up close (giants first: they're the bright ones), plus a warm integrated glow so the cluster reads as a smudge from afar.
 import * as THREE from 'three'
@@ -10,7 +11,7 @@ import { createStarPoints } from './starMaterial'
 import { getDeepBodies, setDeepBodies, setPoiGroup } from './solarSystemRuntime'
 
 const cfg = spaceConfig.galaxy.starClusters
-const GLOW = [1.0, 0.86, 0.66]
+const GLOW = { globular: [1.0, 0.86, 0.66], open: [0.8, 0.88, 1.0] }
 
 // Plummer radius at mass fraction u (scale a = half-light radius / 1.305), truncated at 10a.
 function plummerR(rand, a) {
@@ -34,7 +35,18 @@ function oldStar(rand) {
   return { M: 4.5 + rand() * 3.5, T: 4200 + rand() * 1400 } // main sequence
 }
 
-function buildGlobular(def, isMobile) {
+// Young (≤ few 100 Myr) open cluster: blue-white main sequence, a few evolved supergiants (def.supergiants: fraction).
+function youngStar(rand, supergiants = 0.005) {
+  const u = rand()
+  if (u < supergiants) return { M: -6 + rand() * 2.5, T: 3500 + rand() * 900 } // red supergiants
+  if (u < supergiants * 2) return { M: -6.5 + rand() * 2, T: 14000 + rand() * 10000 } // blue supergiants
+  if (u < 0.1) return { M: -2 + rand() * 2, T: 11000 + rand() * 11000 } // B
+  if (u < 0.3) return { M: 0 + rand() * 2, T: 7500 + rand() * 3000 } // A
+  if (u < 0.55) return { M: 2 + rand() * 2, T: 6000 + rand() * 1500 } // F
+  return { M: 4 + rand() * 4, T: 3900 + rand() * 2100 } // G–K
+}
+
+function buildCluster(def, isMobile) {
   const center = raDecToScene(def.ra, def.dec, def.dist)
   const chunk = { x: center[0], y: center[1], z: center[2] }
   const rand = mulberry32(def.seed)
@@ -49,7 +61,7 @@ function buildGlobular(def, isMobile) {
     const r = plummerR(rand, a)
     const d = randomDir(rand)
     pos.set([d[0] * r, d[1] * r, d[2] * r], i * 3)
-    const s = oldStar(rand)
+    const s = def.type === 'globular' ? oldStar(rand) : youngStar(rand, def.supergiants)
     mag[i] = s.M
     temp[i] = s.T
     col.set(temperatureToRgb(s.T).map((c) => Math.round(c * 255)), i * 3)
@@ -72,7 +84,7 @@ function buildGlobular(def, isMobile) {
     const d = randomDir(rand)
     gPos.set([d[0] * r, d[1] * r, d[2] * r], i * 3)
     gSize[i] = a * (0.5 + rand() * 0.6)
-    gTint.set([...GLOW, 1], i * 4)
+    gTint.set([...GLOW[def.type], 1], i * 4)
     overlap += (gSize[i] / def.radius) ** 2
   }
   const glow = createSpriteCloud(gPos, gSize, gTint, chunk, cfg.glowGain / Math.max(overlap, 1))
@@ -99,19 +111,19 @@ function clusterPoi(def) {
 }
 
 export function createStarClusters(scene, isMobile) {
-  const globulars = starClusters.filter((c) => c.type === 'globular').map((def) => buildGlobular(def, isMobile))
-  globulars.forEach(({ stars, glow }) => scene.add(glow, stars))
+  const built = starClusters.filter((c) => c.count).map((def) => buildCluster(def, isMobile))
+  built.forEach(({ stars, glow }) => scene.add(glow, stars))
 
   const pois = starClusters.map(clusterPoi)
   setPoiGroup('starClusters', pois)
-  // Globulars: brake on approach, fly through freely (like galaxies).
+  // Generated clusters: brake on approach, fly through freely (like galaxies).
   const bodies = pois
-    .filter((_, i) => starClusters[i].type === 'globular')
+    .filter((_, i) => starClusters[i].count)
     .map((p) => ({ key: p.key, kind: 'body', soft: true, position: p.position, radius: 0 }))
   setDeepBodies([...getDeepBodies(), ...bodies])
 
   const dispose = () => {
-    globulars.forEach(({ stars, glow }) => {
+    built.forEach(({ stars, glow }) => {
       scene.remove(glow, stars)
       ;[glow, stars].forEach((p) => {
         p.geometry.dispose()

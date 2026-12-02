@@ -7,6 +7,7 @@ import {
 import ExploreDateReadout from './ExploreDateReadout'
 import ExploreTimeControl from './ExploreTimeControl'
 import ExploreQualityControl from './ExploreQualityControl'
+import ExploreInfoControl from './ExploreInfoControl'
 import ExplorePauseNav from './ExplorePauseNav'
 
 export default function ExplorePauseOverlay() {
@@ -46,6 +47,7 @@ export default function ExplorePauseOverlay() {
           <p>Sving · A / D · Piltaster · H / L</p>
           <p>Se · Mus</p>
           <p>Tilt · E / Q    Boost · Mellomrom</p>
+          <p>Visning · C</p>
           <p className="mt-2 text-cyan-400/50">Pause · P eller Esc</p>
         </div>
 
@@ -56,6 +58,10 @@ export default function ExplorePauseOverlay() {
         <div className="my-4 h-px bg-white/8 sm:my-6" />
 
         <ExploreQualityControl />
+
+        <div className="my-4 h-px bg-white/8 sm:my-6" />
+
+        <ExploreInfoControl />
 
         <div className="my-4 h-px bg-white/8 sm:my-6" />
 

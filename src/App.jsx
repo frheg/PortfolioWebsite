@@ -2,6 +2,8 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import ExploreDateHud from './components/ExploreDateHud'
 import ExploreHelpHint from './components/ExploreHelpHint'
+import ExploreInfoGate from './components/ExploreInfoGate'
+import ExploreInfoToast from './components/ExploreInfoToast'
 import ExplorePauseButton from './components/ExplorePauseButton'
 import ExplorePauseOverlay from './components/ExplorePauseOverlay'
 import ExploreSpeedHud from './components/ExploreSpeedHud'
@@ -87,9 +89,14 @@ export default function App() {
       <div className={routeScanClassName} aria-hidden="true" />
       {isExploreRoute ? <ExplorePauseOverlay /> : null}
       {isExploreRoute ? <ExplorePauseButton /> : null}
-      {isExploreRoute ? <ExploreSpeedHud /> : null}
-      {isExploreRoute ? <ExplorePointers /> : null}
-      {isExploreRoute ? <ExploreDateHud /> : null}
+      {isExploreRoute ? (
+        <ExploreInfoGate>
+          <ExploreSpeedHud />
+          <ExplorePointers />
+          <ExploreDateHud />
+        </ExploreInfoGate>
+      ) : null}
+      {isExploreRoute ? <ExploreInfoToast /> : null}
       <div className={routeStageClassName}>
         <Suspense fallback={<div className="route-loading" />}>
           <Routes location={displayedLocation}>
@@ -101,9 +108,11 @@ export default function App() {
       </div>
       {isExploreRoute ? <ExploreHelpHint /> : null}
       {isExploreRoute ? (
-        <Suspense fallback={null}>
-          <ExploreHud />
-        </Suspense>
+        <ExploreInfoGate>
+          <Suspense fallback={null}>
+            <ExploreHud />
+          </Suspense>
+        </ExploreInfoGate>
       ) : null}
       {isExploreRoute ? <ExploreMobileControls /> : <FloatingNav />}
       {isExploreRoute ? null : <TourOverlay />}

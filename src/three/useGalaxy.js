@@ -19,6 +19,7 @@ import { createFadeOverlay } from './fadeOverlay'
 import { createStarSectors } from './starSectors'
 import { createStarPoints, starUniforms, updateStarUniforms } from './starMaterial'
 import { loadStarCatalog } from './starCatalog'
+import { createConstellations, loadConstellations } from './constellations'
 import { nearestStar } from './starRuntime'
 import { setPoiGroup } from './solarSystemRuntime'
 import { origin } from './floatingOrigin'
@@ -42,7 +43,7 @@ export function starRadiusKm(absMag, temp) {
 
 const fmt = (n, digits = 0) => n.toLocaleString('nb-NO', { maximumFractionDigits: digits })
 
-function namedStarPois(catalog) {
+function namedStarPois(catalog, memberOf) {
   const { positions, absMag, temp, names } = catalog
   return names.map(({ i, n }) => {
     const pc = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
@@ -67,6 +68,7 @@ function namedStarPois(catalog) {
       },
       facts: [
         ...(starFacts[n]?.facts ?? []),
+        ...(memberOf?.has(i) ? [`Stjernebilde: ${memberOf.get(i)}`] : []),
         `Avstand fra Solen: ${fmt((distPc * PC_KM) / LY_KM, 1)} lysår`,
         `Spektralklasse: ${spectralClass(T)}`,
         `Temperatur: ~${fmt(Math.round(T / 100) * 100)} K`,
@@ -112,14 +114,20 @@ export function useGalaxy(sceneRef, rendererRef) {
     const state = { volume, sectors, deepSpace, lens, post, atmospheres, promoter, fade, catalog: null, catalogPoints: null, nearestTimer: 0, disposed: false }
     stateRef.current = state
 
+    // Figures are optional: the catalog still loads if they fail.
+    const figures = loadConstellations().catch((error) => console.warn('Constellations unavailable:', error))
     loadStarCatalog()
-      .then((catalog) => {
+      .then(async (catalog) => {
         if (state.disposed) return
         state.catalog = catalog
         state.nameByIndex = new Map(catalog.names.map(({ i, n }) => [i, n]))
         state.catalogPoints = createStarPoints(catalog.geometry, CHUNK_AT_SUN)
         scene.add(state.catalogPoints)
         setPoiGroup('stars', namedStarPois(catalog))
+        const figs = await figures
+        if (state.disposed || !figs) return
+        state.constellations = createConstellations(scene, catalog, figs)
+        setPoiGroup('stars', namedStarPois(catalog, state.constellations.memberOf))
       })
       .catch((error) => console.warn('Star catalog unavailable:', error))
 
@@ -136,6 +144,7 @@ export function useGalaxy(sceneRef, rendererRef) {
       atmospheres.dispose()
       promoter.dispose()
       fade.dispose()
+      state.constellations?.dispose()
       scene.remove(sunPoint)
       sunGeometry.dispose()
       sunPoint.material.dispose()
@@ -154,14 +163,15 @@ export function useGalaxy(sceneRef, rendererRef) {
   const hitA = useRef({})
   const hitB = useRef({})
 
-  /** After camera moved (origin final for this frame). */
-  const update = (deltaSeconds, camera, renderer) => {
+  /** After camera moved (origin final for this frame). isExplore: free flight (constellations show only there). */
+  const update = (deltaSeconds, camera, renderer, isExplore) => {
     const state = stateRef.current
     if (!state) return
     updateStarUniforms(camera, renderer)
     camPc.current.copy(origin).divideScalar(PC_KM)
     state.sectors.update(deltaSeconds, camPc.current)
     state.deepSpace.update(deltaSeconds)
+    state.constellations?.update(deltaSeconds, isExplore)
     state.promoter.update(deltaSeconds, nearestStar, starUniforms.uFocalPx.value)
 
     state.nearestTimer -= deltaSeconds

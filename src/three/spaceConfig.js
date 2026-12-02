@@ -431,6 +431,17 @@ export const spaceConfig = {
       labelNearPc: 4,       // ...or closer than this
       promoteDistancePc: 0.05, // nearest star → real sphere + label inside this (~10 000 AU)
     },
+    // Constellation figures (constellations.js): faint lines + names, seen from near Earth only.
+    constellations: {
+      color: [0.55, 0.7, 1],
+      opacity: 0.12,
+      gapPx: 7,              // line stops short of each star
+      fadeStartKm: 60_000,   // full strength inside (ground, orbit) ...
+      fadeEndKm: 384_400,    // ... gone by the Moon's distance
+      dayAltKm: [20, 90],    // sunlit sky hides them below this altitude (fades out over the range)
+      fadeRate: 4,           // 1/s
+      labelOpacity: [1, 0.85, 0.7], // by rank (prominent → obscure)
+    },
     // Dwarfs, nearby groups, Virgo/Fornax clusters, field galaxies (localUniverse.js). One sprite each.
     localUniverse: {
       gain: 0.9,

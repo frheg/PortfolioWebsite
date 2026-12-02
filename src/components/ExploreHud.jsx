@@ -689,6 +689,15 @@ export default function ExploreHud() {
           >
             Stjernedata: HYG v4.1 · CC BY-SA 4.0
           </a>
+          <a
+            href="https://github.com/ofrohn/d3-celestial"
+            target="_blank"
+            rel="noreferrer"
+            data-explore-control
+            className="pointer-events-auto hidden text-[0.58rem] uppercase tracking-[0.12em] text-cyan-100/35 hover:text-cyan-100/70 md:block phone:hidden"
+          >
+            Stjernebilder: d3-celestial · © Olaf Frohn, BSD
+          </a>
         </div>
 
         {/* Attitude */}

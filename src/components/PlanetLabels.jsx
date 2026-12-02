@@ -9,6 +9,7 @@ import { subscribeSceneLoading } from '../utils/sceneLoadingState'
 import { planetFacts } from '../data/planetFacts'
 import { spaceConfig } from '../three/spaceConfig'
 import { collectEarthNames } from '../three/earthNames'
+import { getInfoLevel, subscribeInfoLevel } from '../three/infoLevel'
 
 const NAME_POOL = 70
 const NAME_MARK = { city: '•', mountain: '▲', landmark: '◆' }
@@ -84,8 +85,23 @@ function PlaceLabel({ item, register }) {
   )
 }
 
+// Constellation name: quiet, wide-spaced, no glow (sits behind the star names).
+function ConstellationLabel({ item, register }) {
+  return (
+    <div ref={(el) => register(item.key, el)} className="absolute left-0 top-0 select-none" style={{ opacity: 0 }}>
+      <p
+        className="whitespace-nowrap text-center text-[0.56rem] uppercase tracking-[0.5em] text-sky-100/55"
+        style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}
+      >
+        {item.name}
+      </p>
+    </div>
+  )
+}
+
 function Label({ item, register }) {
   if (item.kind === 'place') return <PlaceLabel item={item} register={register} />
+  if (item.kind === 'constellation') return <ConstellationLabel item={item} register={register} />
   return (
     <div ref={(el) => register(item.key, el)} className="absolute left-0 top-0 select-none" style={{ opacity: 0 }}>
       {/* Name — glowing halo text, always faces camera (HTML overlay) */}
@@ -131,6 +147,7 @@ const subscribeIntro = (l) => {
 
 export default function PlanetLabels({ cameraRef, rendererRef, isExplore }) {
   const pois = useSyncExternalStore(subscribePoiBodies, getPoiBodies, getPoiBodies)
+  const infoLevel = useSyncExternalStore(subscribeInfoLevel, getInfoLevel, getInfoLevel)
   const elementsRef = useRef(new Map()) // key → { el, factsEl }
   const poolRef = useRef([]) // dense Earth names: reused label elements
 
@@ -155,6 +172,7 @@ export default function PlanetLabels({ cameraRef, rendererRef, isExplore }) {
     const forward = new THREE.Vector3()
     let frameId
 
+    let level = getInfoLevel() // Explore: 2 → no place names, 3 → none (container hidden)
     const focus = { key: null, f: 0 }
     const updateFocus = () => {
       focus.key = null
@@ -178,6 +196,7 @@ export default function PlanetLabels({ cameraRef, rendererRef, isExplore }) {
       const hide = () => {
         if (el.style.opacity !== '0') el.style.opacity = '0'
       }
+      if (body.kind === 'place' && level >= 2) return hide()
 
       rel.subVectors(body.position, origin)
       const dist = rel.length()
@@ -240,13 +259,15 @@ export default function PlanetLabels({ cameraRef, rendererRef, isExplore }) {
         getPoiBodies().forEach((body) => body.scrollLabel && place(body, w, h, focalPx, gate))
         return
       }
+      level = getInfoLevel()
+      if (level === 3) return
       updateFocus()
       getSolarCollisionBodies().forEach((body) => place(body, w, h, focalPx))
       getPoiBodies().forEach((body) => place(body, w, h, focalPx))
 
       // Dense names: only while Earth is (part of) the focus.
       const names =
-        focus.key === 'earth' || focus.f < 0.5 ? collectEarthNames(cam, w, h).slice(0, NAME_POOL) : []
+        level < 2 && (focus.key === 'earth' || focus.f < 0.5) ? collectEarthNames(cam, w, h).slice(0, NAME_POOL) : []
       const earthWeight = focus.key === 'earth' ? 1 : 1 - focus.f
       poolRef.current.forEach((el, i) => {
         const item = names[i]
@@ -276,7 +297,11 @@ export default function PlanetLabels({ cameraRef, rendererRef, isExplore }) {
   if (!hasLabels) return null
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden" aria-hidden="true">
+    <div
+      className="pointer-events-none fixed inset-0 z-20 overflow-hidden"
+      style={!scrollOnly && infoLevel === 3 ? { visibility: 'hidden' } : undefined}
+      aria-hidden="true"
+    >
       {!scrollOnly && solarLabels.map((item) => (
         <Label key={item.key} item={item} register={register} />
       ))}

@@ -5,8 +5,21 @@
 License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 These derived files are shared under the same license.
 
-Changes: stars ≤ 1000 pc, Sol removed, positions rotated to the site's ecliptic scene frame,
-B-V → temperature + RGB, binary packing. Regenerate: `node scripts/build-star-catalog.mjs <hygdata_v41.csv>`.
+Changes: stars ≤ 1000 pc (plus 10 constellation stars without a usable HYG parallax, placed at literature
+distances, see EXTRA in the script), Sol removed, positions rotated to the site's ecliptic scene frame,
+B-V → temperature + RGB, binary packing; constellation-figure stars without a proper name are named by their
+Bayer/Flamsteed designation.
+
+# Constellations
+
+`constellations.json`: the 88 IAU constellation figures as pairs of indices into `stars.bin`, plus label position
+and rank. Figure lines from d3-celestial (https://github.com/ofrohn/d3-celestial, `data/constellations.lines.json`,
+`data/constellations.json`), Copyright (c) 2015, Olaf Frohn, BSD 3-Clause License
+(https://github.com/ofrohn/d3-celestial/blob/master/LICENSE): redistribution with or without modification is
+permitted provided the copyright notice, this list of conditions and the disclaimer are retained: full text in
+`LICENSE-d3-celestial.txt`.
+
+Regenerate all star files: `node scripts/build-star-catalog.mjs <hygdata_v41.csv> <constellations.lines.json> <constellations.json>`.
 
 # Earth place names
 

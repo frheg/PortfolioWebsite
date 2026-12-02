@@ -93,6 +93,34 @@ export const nebulae = [
     ra: 269.639, dec: 66.633, dist: 1000, radius: 0.15, seed: 101,
     facts: ['Planetarisk tåke', 'Avstand: ~3 300 lysår', 'Minst 11 konsentriske skall av gass', 'Et av Hubbles mest kjente bilder'],
   },
+  {
+    key: 'dumbbell',
+    name: 'Manualtåken (M27)',
+    type: 'planetary',
+    ra: 299.9016, dec: 22.7211, dist: 417, radius: 0.45, seed: 127,
+    facts: ['Planetarisk tåke i Reven', 'Første planetariske tåke som ble oppdaget (1764)', 'Avstand: ~1 360 lysår', 'Formet som et timeglass'],
+  },
+  {
+    key: 'm17',
+    name: 'Svanetåken (M17)',
+    type: 'emission',
+    ra: 275.196, dec: -16.171, dist: 1700, radius: 7.5, seed: 149, clusterStars: 5,
+    facts: ['Kalles også Omegatåken', 'Et av Melkeveiens mest massive stjernefødesteder', 'Ung stjernehop: ~1 million år', 'Avstand: ~5 500 lysår'],
+  },
+  {
+    key: 'ngc7000',
+    name: 'Nord-Amerika-tåken (NGC 7000)',
+    type: 'emission',
+    ra: 314.75, dec: 44.33, dist: 795, radius: 14, seed: 151, clusterStars: 3,
+    facts: ['Formet som Nord-Amerika', 'Mørkt støv danner «Mexicogolfen»', 'Rett ved Deneb i Svanen', 'Avstand: ~2 600 lysår'],
+  },
+  {
+    key: 'heart',
+    name: 'Hjertetåken (IC 1805)',
+    type: 'emission',
+    ra: 38.2, dec: 61.45, dist: 2300, radius: 25, seed: 157, clusterStars: 6, hollow: true,
+    facts: ['Formet som et hjerte', 'Ung hop Melotte 15 i sentrum blåser ut gassen', 'Nabo til Sjeltåken i Kassiopeia', 'Avstand: ~7 500 lysår'],
+  },
   // dark: cold dust cloud, dims what's behind it (no light of its own). backdrop: glowing gas behind (IC 434).
   {
     key: 'ic434',
@@ -117,8 +145,9 @@ export const nebulae = [
   },
 ]
 
-// Star clusters. open: name only (members are real catalog stars). globular: generated old stars (Plummer sphere,
-// radius = half-light radius pc) + integrated glow from afar.
+// Star clusters. open: name only (members are real catalog stars), or with count (beyond the catalog's 1 kpc):
+// generated young stars. globular: generated old stars. Generated: Plummer sphere, radius = half-light radius pc,
+// + integrated glow from afar. supergiants: fraction of evolved giants among generated open-cluster stars.
 export const starClusters = [
   {
     key: 'pleiades', name: 'Pleiadene (M45)', type: 'open',
@@ -129,6 +158,36 @@ export const starClusters = [
     key: 'hyades', name: 'Hyadene', type: 'open',
     ra: 66.75, dec: 15.87, dist: 47, radius: 5,
     facts: ['Nærmeste åpne stjernehop', 'Avstand: ~153 lysår', 'Danner V-en i Tyren (Aldebaran står foran)', '~625 millioner år gammel'],
+  },
+  {
+    key: 'm44', name: 'Bikuben (M44)', type: 'open',
+    ra: 130.1, dec: 19.67, dist: 187, radius: 3.5,
+    facts: ['Åpen stjernehop i Krepsen, ~600 millioner år gammel', 'Tåkete flekk for blotte øye: kalt «Praesepe» (krybben)', 'Avstand: ~610 lysår', 'Galileo talte 40 stjerner der i 1609'],
+  },
+  {
+    key: 'm7', name: 'Ptolemaios-hopen (M7)', type: 'open',
+    ra: 268.463, dec: -34.793, dist: 280, radius: 3,
+    facts: ['Åpen stjernehop ved Skorpionens hale', 'Beskrevet av Ptolemaios rundt år 130', 'Avstand: ~980 lysår', '~200 millioner år gammel'],
+  },
+  {
+    key: 'hper', name: 'Dobbelthopen: h Persei', type: 'open',
+    ra: 34.75, dec: 57.133, dist: 2300, radius: 3, count: 3000, supergiants: 0.004, seed: 163,
+    facts: ['Halvparten av Dobbelthopen (NGC 869)', 'Ung hop: ~13 millioner år', 'Synlig med blotte øye mellom Perseus og Kassiopeia', 'Avstand: ~7 500 lysår'],
+  },
+  {
+    key: 'chiper', name: 'Dobbelthopen: χ Persei', type: 'open',
+    ra: 35.583, dec: 57.15, dist: 2300, radius: 3, count: 2500, supergiants: 0.005, seed: 167,
+    facts: ['Halvparten av Dobbelthopen (NGC 884)', 'Flere røde superkjemper', 'De to hopene ligger bare ~150 lysår fra hverandre', 'Avstand: ~7 500 lysår'],
+  },
+  {
+    key: 'jewelbox', name: 'Smykkeskrinet (NGC 4755)', type: 'open',
+    ra: 193.4, dec: -60.36, dist: 1950, radius: 2, count: 1500, supergiants: 0.006, seed: 173,
+    facts: ['Åpen stjernehop rett ved Sydkorset', 'Blå superkjemper og én rød: som smykker', 'Bare ~14 millioner år gammel', 'Avstand: ~6 400 lysår'],
+  },
+  {
+    key: 'm11', name: 'Villandhopen (M11)', type: 'open',
+    ra: 282.77, dec: -6.27, dist: 1900, radius: 2.5, count: 6000, supergiants: 0, seed: 179,
+    facts: ['En av de rikeste åpne hopene: ~2 900 stjerner', 'Ligner en flokk flygende villender', 'Avstand: ~6 200 lysår', '~220 millioner år gammel'],
   },
   {
     key: 'omegacen', name: 'Omega Centauri', type: 'globular',
@@ -144,6 +203,16 @@ export const starClusters = [
     key: 'm13', name: 'Herkuleshopen (M13)', type: 'globular',
     ra: 250.4235, dec: 36.4613, dist: 7100, radius: 3.5, count: 20_000, seed: 139,
     facts: ['Klareste kulehop på nordhimmelen', '~300 000 stjerner, ~12 milliarder år gamle', 'Mål for Arecibo-meldingen (1974)', 'Avstand: ~22 000 lysår'],
+  },
+  {
+    key: 'm22', name: 'M22', type: 'globular',
+    ra: 279.1, dec: -23.905, dist: 3200, radius: 3.1, count: 20_000, seed: 181,
+    facts: ['Kulehop i Skytten, en av de nærmeste', 'Første kulehop som ble oppdaget (1665)', 'To mulige sorte hull i sentrum', 'Avstand: ~10 400 lysår'],
+  },
+  {
+    key: 'm4', name: 'M4', type: 'globular',
+    ra: 245.897, dec: -26.526, dist: 2200, radius: 2.9, count: 15_000, seed: 191,
+    facts: ['Nærmeste kulehop: ~7 200 lysår', 'Rett ved Antares på himmelen', 'Noen av de eldste kjente hvite dvergene', 'Pulsar med en planet (PSR B1620−26)'],
   },
 ]
 
