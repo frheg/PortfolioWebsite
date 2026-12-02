@@ -12,7 +12,7 @@ import { setPoiGroup } from './solarSystemRuntime'
 import { scaledPoints } from './frameGovernor'
 import { origin as camOrigin, trackAnchor, untrackAnchor } from './floatingOrigin'
 import { starUniforms } from './starMaterial'
-import { buildCraft, disposeCraft, setCraftLight } from './craftModels'
+import { buildCraft, disposeCraft, setCraftLight, upgradeCraft } from './craftModels'
 
 const cfg = spaceConfig.solarSystem.satellites
 const CACHE_MS = 6 * 3600 * 1000
@@ -279,6 +279,7 @@ export function createSatellites(earth, isMobile, scene) {
       if (px > cfg.modelDotOffPx) x.set?.hideDot.add(x.index)
       else x.set?.hideDot.delete(x.index)
       if (!x.model.visible) continue
+      upgradeCraft(x.model, x.spec.key) // detailed NASA model on first approach (once)
       x.world.copy(x.poi.position)
       // Orientation: +x along velocity, +y away from Earth (LVLH); Hubble: inertial.
       _y.copy(x.local).normalize().applyQuaternion(_q)

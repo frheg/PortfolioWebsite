@@ -66,7 +66,9 @@ function poiCategory(p) {
 }
 
 // Craft with real-size models (craftModels.js): arrive a couple of lengths away (m).
-const CRAFT_SIZE_M = { sat_iss: 109, sat_css: 55, sat_hst: 13, sat_envisat: 26, probe_voyager1: 13, probe_voyager2: 13, probe_newhorizons: 3 }
+const CRAFT_SIZE_M = { sat_iss: 109, sat_css: 55, sat_hst: 13, sat_envisat: 26, probe_voyager1: 13, probe_voyager2: 13, probe_newhorizons: 3, probe_jwst: 21 }
+// Off the Sun line (deg): JWST from the side → lit sunshield and the mirror both in view.
+const CRAFT_ANGLE = { probe_jwst: 75 }
 
 const ARRIVE = { stars: 'deep', nebulae: 'deep', clusters: 'deep', galaxies: 'deep', extreme: 'deep', constellations: 'sky', places: 'place', craft: 'body', solar: 'body' }
 
@@ -227,7 +229,7 @@ export function arrivalPose(entry, outPos, outLook) {
       return true
     case 'body': {
       const craft = CRAFT_SIZE_M[entry.key]
-      outPos.copy(pos).addScaledVector(sunSide(pos, 35, _dir), craft ? (craft * 2.4) / 1000 : Math.max(r * 4, 0.4))
+      outPos.copy(pos).addScaledVector(sunSide(pos, CRAFT_ANGLE[entry.key] ?? 35, _dir), craft ? (craft * 2.4) / 1000 : Math.max(r * 4, 0.4))
       outLook.copy(pos)
       return true
     }

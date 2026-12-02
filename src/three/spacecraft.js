@@ -1,7 +1,7 @@
 // Interstellar probes (Voyager 1/2, New Horizons) + the heliopause they crossed.
 // Probes: JPL Horizons heliocentric state (ecliptic J2000, AU, AU/day) at EPOCH, coasting in a straight line —
 // they're far past their last flybys, so this holds to well under 0.1 AU for years. Beacon dot + label;
-// real-size model up close (craftModels.js), dish toward Earth.
+// real-size model up close (craftModels.js), dish toward Earth. + James Webb around Sun–Earth L2.
 // Heliosphere: faint rim-lit shell, nose toward the interstellar wind, tail drawn out (shape is a sketch;
 // the crossing markers sit where the Voyagers actually crossed).
 import * as THREE from 'three'
@@ -9,7 +9,7 @@ import { scaledPoints } from './frameGovernor'
 import { origin, trackAnchor, untrackAnchor } from './floatingOrigin'
 import { getSolarCollisionBodies, setPoiGroup } from './solarSystemRuntime'
 import { starUniforms } from './starMaterial'
-import { buildCraft, disposeCraft } from './craftModels'
+import { buildCraft, disposeCraft, upgradeCraft } from './craftModels'
 import { AU_KM } from './galaxyFrame'
 
 const MODEL_RANGE_KM = 50_000
@@ -39,6 +39,12 @@ export const PROBES = [
     facts: ['Skutt opp 19. januar 2006', 'Første besøk hos Pluto: 14. juli 2015', 'Fløy forbi Arrokoth 1. januar 2019, fjerneste objekt besøkt'],
   },
 ]
+
+// James Webb: halo orbit around Sun–Earth L2 (1,5 million km beyond Earth; loop ~6 months, rounded amplitudes).
+const JWST = {
+  key: 'jwst', name: 'James Webb-teleskopet', l2Km: 1_500_000, haloKm: [800_000, 250_000], periodDays: 182,
+  facts: ['Største romteleskop: 6,5 m speil av 18 gullbelagte segmenter', 'Går i bane rundt L2, 1,5 millioner km fra Jorden', 'Solskjermen (tennisbane-stor) holder teleskopet på −233 °C', 'Skutt opp 25. desember 2021'],
+}
 
 // Heliopause nose: upwind of the interstellar flow (ecliptic λ 255.4°, β 5.2°), ~120 AU.
 const NOSE_LON = 255.4
@@ -136,8 +142,9 @@ export function createSpacecraft(scene) {
 
   // One Points object, positions relative to the Sun (km fit float32 out to the heliopause).
   const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(PROBES.length * 3), 3))
-  geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(PROBES.length * 3).fill(1), 3)) // 0 → dot off (model shows)
+  const DOTS = PROBES.length + 1 // + JWST (last)
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DOTS * 3), 3))
+  geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(DOTS * 3).fill(1), 3)) // 0 → dot off (model shows)
   const dots = new THREE.Points(
     geometry,
     scaledPoints(new THREE.PointsMaterial({ size: 3, sizeAttenuation: false, map: getDot(), color: 0xdce4ff, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
@@ -167,14 +174,19 @@ export function createSpacecraft(scene) {
       facts: [`${p.name} krysset her ${p.crossed.date}, ${String(p.crossed.au).replace('.', ',')} AU fra Solen`, 'Grensen der solvinden møter gassen mellom stjernene', 'Utenfor: interstellart rom'],
     }
   })
-  probes.forEach(({ model, world }) => {
+  const jwst = {
+    model: buildCraft(JWST.key),
+    world: new THREE.Vector3(),
+    poi: { key: `probe_${JWST.key}`, kind: 'probe', name: JWST.name, position: new THREE.Vector3(), delta: new THREE.Vector3(), carryKm: 20, radius: 0.01, labelRange: 2e7, factsRange: 2000, facts: JWST.facts },
+  }
+  ;[...probes, jwst].forEach(({ model, world }) => {
     if (!model) return
     model.scale.setScalar(0.001)
     model.visible = false
     trackAnchor(model, world)
     scene.add(model)
   })
-  setPoiGroup('spacecraft', [...probes.map((p) => p.poi), ...crossings])
+  setPoiGroup('spacecraft', [...probes.map((p) => p.poi), jwst.poi, ...crossings])
 
   const update = (simDays) => {
     const dt = simDays - EPOCH_J2000_DAYS
@@ -193,6 +205,7 @@ export function createSpacecraft(scene) {
       if (model) {
         const dist = origin.distanceTo(world)
         model.visible = dist < MODEL_RANGE_KM
+        if (model.visible) upgradeCraft(model, def.key)
         if (model.visible && earth) {
           _x.subVectors(earth.position, world).normalize()
           _y.set(0, 1, 0).addScaledVector(_x, -_x.y).normalize()
@@ -202,6 +215,33 @@ export function createSpacecraft(scene) {
       }
       col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = dotOn
     })
+    // JWST: Earth + L2 + halo loop; sunshield (model −y) to the Sun, mirror (+x) in the ecliptic.
+    if (earth) {
+      _x.copy(earth.position).normalize() // Sun → Earth = away from the Sun
+      _z.crossVectors(_x, _y.set(0, 1, 0)).normalize()
+      const ph = (simDays / JWST.periodDays) * Math.PI * 2
+      _m.identity()
+      const w = jwst.world
+      const prev = jwst.poi.placed ? _y.copy(w) : null
+      w.copy(earth.position).addScaledVector(_x, JWST.l2Km).addScaledVector(_z, Math.sin(ph) * JWST.haloKm[0])
+      w.y += Math.cos(ph) * JWST.haloKm[1]
+      if (prev) jwst.poi.delta.subVectors(w, prev)
+      jwst.poi.placed = true
+      jwst.poi.position.copy(w)
+      const j = PROBES.length
+      arr[j * 3] = w.x
+      arr[j * 3 + 1] = w.y
+      arr[j * 3 + 2] = w.z
+      const dist = origin.distanceTo(w)
+      jwst.model.visible = dist < MODEL_RANGE_KM
+      if (jwst.model.visible) {
+        upgradeCraft(jwst.model, JWST.key)
+        _y.copy(w).normalize() // model +y: away from the Sun
+        _x.set(0, 1, 0).cross(_y).normalize() // mirror axis in the ecliptic plane
+        jwst.model.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _y, _z.crossVectors(_x, _y)))
+      }
+      col[j * 3] = col[j * 3 + 1] = col[j * 3 + 2] = (0.021 / Math.max(dist, 1e-6)) * starUniforms.uFocalPx.value > 4 ? 0 : 1
+    }
     geometry.attributes.position.needsUpdate = true
     geometry.attributes.color.needsUpdate = true
     const fromSunAU = origin.length() / AU_KM
@@ -216,7 +256,7 @@ export function createSpacecraft(scene) {
     shell.material.dispose()
     geometry.dispose()
     dots.material.dispose()
-    probes.forEach(({ model }) => {
+    ;[...probes, jwst].forEach(({ model }) => {
       if (!model) return
       untrackAnchor(model)
       scene.remove(model)

@@ -1,7 +1,22 @@
-// Low-poly models of real spacecraft, true size in metres (scale 0.001 → km). Built from primitives + small canvas
-// textures (solar cells, foil). Frame: +x = forward (satellites: flight direction; probes: high-gain dish → Earth),
-// +y = up (away from Earth), +z = right. buildCraft(key) → Group (own materials: per-instance shadow dimming) | null.
+// Spacecraft models, true size in metres (scale 0.001 → km). Frame: +x = forward (satellites: flight direction;
+// probes: high-gain dish → Earth), +y = up (away from Earth), +z = right. JWST: own frame (model −y = Sun side).
+// First a primitive stand-in (instant); detailed NASA 3D Resources model (GLB, Draco) swaps in on first approach
+// (upgradeCraft): re-centred, scaled to true size, axes mapped to our frame, meshes merged per material.
+// buildCraft(key) → Group (own materials: per-instance shadow dimming) | null.
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+
+const glbUrls = import.meta.glob('../assets/craft/*.glb', { query: '?url', import: 'default', eager: true })
+// file, scale to metres, model→frame rotation (Euler), parts to drop (name prefix).
+const NASA = {
+  iss: { file: 'iss', scale: 2.38, rot: [0, 0, -Math.PI / 2], drop: /^(bendedtru|pCylinder)/ }, // model y = along modules → +x
+  hst: { file: 'hubble', scale: 0.0251, rot: [0, 0, -Math.PI / 2] }, // model y = optical axis → +x
+  voyager1: { file: 'voyager', scale: 1, rot: [0, 0, -Math.PI / 2] }, // model +y = dish → +x (Earth)
+  voyager2: { file: 'voyager', scale: 1, rot: [0, 0, -Math.PI / 2] },
+  jwst: { file: 'jwst', scale: 0.96, rot: [0, 0, 0] }, // kept: −y = sunshield's Sun side, +x = mirror
+}
 
 let cellTextures = null
 // Solar cell grids: blue (Hubble, Tiangong) and gold-brown (ISS wings).
@@ -158,7 +173,17 @@ function newHorizons() {
   return g
 }
 
-const BUILDERS = { iss, css: tiangong, hst: hubble, envisat, voyager1: voyager, voyager2: voyager, newhorizons: newHorizons }
+function jwst() {
+  const g = new THREE.Group()
+  const shield = mat(0xb9a8c8, 0.5, 0.4)
+  for (let k = 0; k < 5; k += 1) box(g, 21 - k * 0.6, 0.05, 14 - k * 0.4, shield, [-3, 0.35 * k, 0]) // 5-layer sunshield
+  const gold = mat(0xd4a83a, 0.9, 0.25)
+  add(g, new THREE.CylinderGeometry(3.25, 3.25, 0.3, 6), gold, [3, 4.2, 0], [0, 0, HALF_PI]) // 6.5 m mirror (+x)
+  g.userData.size = 21
+  return g
+}
+
+const BUILDERS = { iss, css: tiangong, hst: hubble, envisat, voyager1: voyager, voyager2: voyager, newhorizons: newHorizons, jwst }
 
 /** Model for a craft key (metres; caller scales to km), or null. userData.size: largest extent (m). */
 export function buildCraft(key) {
@@ -171,17 +196,88 @@ export function buildCraft(key) {
   return g
 }
 
+let gltfLoader = null
+const gltfCache = new Map() // file → Promise<prepared Group> (shared geometry; materials cloned per instance)
+
+// Load + prepare once per file: drop stray parts, bake transforms, merge per material, centre, true scale, axes.
+function loadPrepared(spec) {
+  if (!gltfCache.has(spec.file)) {
+    gltfLoader ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`))
+    const url = glbUrls[`../assets/craft/${spec.file}.glb`]
+    gltfCache.set(
+      spec.file,
+      gltfLoader.loadAsync(url).then((gltf) => {
+        const root = gltf.scene
+        root.updateMatrixWorld(true)
+        const byMaterial = new Map()
+        root.traverse((o) => {
+          if (!o.isMesh || (spec.drop && spec.drop.test(o.name))) return
+          const geo = o.geometry.clone().applyMatrix4(o.matrixWorld)
+          for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k)
+          const sig = `${o.material.uuid}|${Object.keys(geo.attributes).sort().join(',')}|${geo.index ? 1 : 0}`
+          if (!byMaterial.has(sig)) byMaterial.set(sig, { material: o.material, geos: [] })
+          byMaterial.get(sig).geos.push(geo)
+        })
+        const inner = new THREE.Group()
+        const box = new THREE.Box3()
+        for (const { material, geos } of byMaterial.values()) {
+          const merged = geos.length > 1 ? mergeGeometries(geos) : geos[0]
+          if (!merged) continue
+          merged.computeBoundingBox()
+          box.union(merged.boundingBox)
+          inner.add(new THREE.Mesh(merged, material))
+        }
+        const c = box.getCenter(new THREE.Vector3())
+        inner.children.forEach((m) => m.geometry.translate(-c.x, -c.y, -c.z))
+        inner.scale.setScalar(spec.scale)
+        inner.rotation.set(...spec.rot)
+        return inner
+      })
+    )
+  }
+  return gltfCache.get(spec.file)
+}
+
+/** Swap the stand-in for the detailed NASA model (once; no-op if none). */
+export function upgradeCraft(group, key) {
+  const spec = NASA[key]
+  if (!spec || group.userData.upgrading) return
+  group.userData.upgrading = true
+  loadPrepared(spec)
+    .then((prepared) => {
+      if (group.userData.disposed) return
+      const inner = prepared.clone()
+      inner.traverse((o) => {
+        if (!o.isMesh) return
+        o.material = o.material.clone()
+        o.material.side = THREE.DoubleSide // thin panels are often single-sided in these models
+        o.userData.baseColor = o.material.color.clone()
+        o.userData.shared = true // geometry shared between instances (Voyager 1/2)
+      })
+      const old = [...group.children]
+      group.add(inner)
+      old.forEach((o) => {
+        group.remove(o)
+        disposeCraft(o)
+      })
+      if (group.userData.light !== undefined) setCraftLight(group, group.userData.light)
+    })
+    .catch((error) => console.warn(`Craft model ${key} unavailable:`, error))
+}
+
 /** Shadow dimming (eclipse): 0 = dark, 1 = full sun. Materials are per model. */
 export function setCraftLight(group, k) {
+  group.userData.light = k
   group.traverse((o) => {
     if (o.isMesh) o.material.color.copy(o.userData.baseColor).multiplyScalar(k)
   })
 }
 
 export function disposeCraft(group) {
+  group.userData.disposed = true
   group.traverse((o) => {
     if (!o.isMesh) return
-    o.geometry.dispose()
+    if (!o.userData.shared) o.geometry.dispose()
     o.material.map?.dispose()
     o.material.dispose()
   })
