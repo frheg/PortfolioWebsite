@@ -6,7 +6,13 @@ const movement = {
   pitchUp: false,
   pitchDown: false,
   boost: false,
+  precision: false, // Shift: × PRECISION
 }
+
+// Throttle: fraction of the local speed limit (fine control near small things). Steps ~log-spaced.
+export const THROTTLE_STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1]
+export const PRECISION = 0.1
+let throttleIndex = THROTTLE_STEPS.length - 1
 
 const listeners = new Set()
 
@@ -28,6 +34,23 @@ export function setExploreMove(direction, active) {
 
 export function getExploreMovement() {
   return movement
+}
+
+export function getThrottle() {
+  return THROTTLE_STEPS[throttleIndex]
+}
+
+/** dir: +1 faster, −1 slower. */
+export function stepThrottle(dir) {
+  const next = Math.min(THROTTLE_STEPS.length - 1, Math.max(0, throttleIndex + dir))
+  if (next === throttleIndex) return
+  throttleIndex = next
+  emit()
+}
+
+/** Speed limit multiplier: throttle × precision (Shift). */
+export function getSpeedScale() {
+  return THROTTLE_STEPS[throttleIndex] * (movement.precision ? PRECISION : 1)
 }
 
 export function getExploreBoostSnapshot() {

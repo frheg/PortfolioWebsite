@@ -260,7 +260,7 @@ async function loadShape(url) {
   return ctx.getImageData(0, 0, canvas.width, canvas.height)
 }
 
-/** nebulae: deepSpace handles (key → handle). */
+/** nebulae: photo target handles (key → handle): deepSpace nebulae + neighbour galaxies. */
 export function createNebulaPhotos(scene, renderer, nebulae, isMobile) {
   const loader = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).setWorkerLimit(1)
   let ktxOk = true
@@ -322,6 +322,13 @@ export function createNebulaPhotos(scene, renderer, nebulae, isMobile) {
     return state
   })
 
+  // Galaxies: their glow gives way inside the photo frame (faded by setPhotoFade).
+  for (const s of photos) {
+    Object.entries(s.photo.targets ?? {}).forEach(([key, mode]) => {
+      if (mode === 'galaxy') nebulae.get(key)?.setFootprint(s.frame)
+    })
+  }
+
   // Parent uv → inset uv (planes nearly coincide: affine).
   for (const s of photos) {
     if (!s.photo.inset) continue
@@ -358,6 +365,7 @@ export function createNebulaPhotos(scene, renderer, nebulae, isMobile) {
         Object.entries(s.photo.targets ?? {}).forEach(([key, mode], j) => {
           const handle = nebulae.get(key)
           if (!handle) return
+          if (mode === 'galaxy') return handle.setFootprintMap?.(tex) // galaxies: no photo-shaped cloud
           const cloud = shapedCloud(s.frame, s.photo.spread, img, mode, handle, count, 7919 * (k + 1) + j)
           if (!cloud) return
           scene.add(cloud)

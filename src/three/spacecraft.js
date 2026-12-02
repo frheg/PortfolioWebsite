@@ -1,13 +1,22 @@
 // Interstellar probes (Voyager 1/2, New Horizons) + the heliopause they crossed.
 // Probes: JPL Horizons heliocentric state (ecliptic J2000, AU, AU/day) at EPOCH, coasting in a straight line —
-// they're far past their last flybys, so this holds to well under 0.1 AU for years. Beacon dot + label.
+// they're far past their last flybys, so this holds to well under 0.1 AU for years. Beacon dot + label;
+// real-size model up close (craftModels.js), dish toward Earth.
 // Heliosphere: faint rim-lit shell, nose toward the interstellar wind, tail drawn out (shape is a sketch;
 // the crossing markers sit where the Voyagers actually crossed).
 import * as THREE from 'three'
 import { scaledPoints } from './frameGovernor'
 import { origin, trackAnchor, untrackAnchor } from './floatingOrigin'
-import { setPoiGroup } from './solarSystemRuntime'
+import { getSolarCollisionBodies, setPoiGroup } from './solarSystemRuntime'
+import { starUniforms } from './starMaterial'
+import { buildCraft, disposeCraft } from './craftModels'
 import { AU_KM } from './galaxyFrame'
+
+const MODEL_RANGE_KM = 50_000
+const _x = new THREE.Vector3()
+const _y = new THREE.Vector3()
+const _z = new THREE.Vector3()
+const _m = new THREE.Matrix4()
 
 const EPOCH_J2000_DAYS = (Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 1, 12)) / 86400000 // 2026-12-01 00:00
 
@@ -128,17 +137,20 @@ export function createSpacecraft(scene) {
   // One Points object, positions relative to the Sun (km fit float32 out to the heliopause).
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(PROBES.length * 3), 3))
+  geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(PROBES.length * 3).fill(1), 3)) // 0 → dot off (model shows)
   const dots = new THREE.Points(
     geometry,
-    scaledPoints(new THREE.PointsMaterial({ size: 3, sizeAttenuation: false, map: getDot(), color: 0xdce4ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+    scaledPoints(new THREE.PointsMaterial({ size: 3, sizeAttenuation: false, map: getDot(), color: 0xdce4ff, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
   )
   dots.frustumCulled = false
   root.add(dots)
 
+  // Real-size models (metres → km), world-anchored; high-gain dish turned to Earth.
   const probes = PROBES.map((p) => ({
     def: p,
+    model: buildCraft(p.key),
     world: new THREE.Vector3(),
-    poi: { key: `probe_${p.key}`, kind: 'probe', name: p.name, position: new THREE.Vector3(), radius: 0.005, labelRange: 3000 * AU_KM, factsRange: 8 * AU_KM, facts: p.facts },
+    poi: { key: `probe_${p.key}`, kind: 'probe', name: p.name, position: new THREE.Vector3(), delta: new THREE.Vector3(), carryKm: 20, radius: 0.005, labelRange: 3000 * AU_KM, factsRange: 8 * AU_KM, facts: p.facts },
   }))
 
   // Heliopause crossings: along each Voyager's (radial) path at the measured distance.
@@ -155,19 +167,43 @@ export function createSpacecraft(scene) {
       facts: [`${p.name} krysset her ${p.crossed.date}, ${String(p.crossed.au).replace('.', ',')} AU fra Solen`, 'Grensen der solvinden møter gassen mellom stjernene', 'Utenfor: interstellart rom'],
     }
   })
+  probes.forEach(({ model, world }) => {
+    if (!model) return
+    model.scale.setScalar(0.001)
+    model.visible = false
+    trackAnchor(model, world)
+    scene.add(model)
+  })
   setPoiGroup('spacecraft', [...probes.map((p) => p.poi), ...crossings])
 
   const update = (simDays) => {
     const dt = simDays - EPOCH_J2000_DAYS
     const arr = geometry.attributes.position.array
-    probes.forEach(({ def, world, poi }, i) => {
+    const col = geometry.attributes.color.array
+    const earth = getSolarCollisionBodies().find((b) => b.key === 'earth')
+    probes.forEach(({ def, world, poi, model }, i) => {
       eclToScene(def.r[0] + def.v[0] * dt, def.r[1] + def.v[1] * dt, def.r[2] + def.v[2] * dt, world)
+      if (poi.placed) poi.delta.subVectors(world, poi.position)
+      poi.placed = true
       poi.position.copy(world)
       arr[i * 3] = world.x
       arr[i * 3 + 1] = world.y
       arr[i * 3 + 2] = world.z
+      let dotOn = 1
+      if (model) {
+        const dist = origin.distanceTo(world)
+        model.visible = dist < MODEL_RANGE_KM
+        if (model.visible && earth) {
+          _x.subVectors(earth.position, world).normalize()
+          _y.set(0, 1, 0).addScaledVector(_x, -_x.y).normalize()
+          model.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _y, _z.crossVectors(_x, _y)))
+        }
+        if (((model.userData.size / 1000) / Math.max(dist, 1e-6)) * starUniforms.uFocalPx.value > 4) dotOn = 0
+      }
+      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = dotOn
     })
     geometry.attributes.position.needsUpdate = true
+    geometry.attributes.color.needsUpdate = true
     const fromSunAU = origin.length() / AU_KM
     shell.material.uniforms.uFade.value = THREE.MathUtils.smoothstep(fromSunAU, VISIBLE_FROM_AU[0], VISIBLE_FROM_AU[1])
     shell.visible = shell.material.uniforms.uFade.value > 0.001
@@ -180,6 +216,12 @@ export function createSpacecraft(scene) {
     shell.material.dispose()
     geometry.dispose()
     dots.material.dispose()
+    probes.forEach(({ model }) => {
+      if (!model) return
+      untrackAnchor(model)
+      scene.remove(model)
+      disposeCraft(model)
+    })
     setPoiGroup('spacecraft', [])
   }
 

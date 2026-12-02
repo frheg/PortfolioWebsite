@@ -1,4 +1,5 @@
-// Explore pointers: other players (always) + main places (Sun, planets, Moon, Sgr A*, Andromeda) when off-screen.
+// Explore pointers: waypoint (always, amber), other players (always) + main places (Sun, planets, Moon, Sgr A*,
+// Andromeda) when off-screen.
 // Off-screen → arrow on the screen edge toward the target + name · distance. On-screen players → ring + distance.
 // rAF + pooled DOM (no React churn), same pattern as PlanetLabels.
 import { useEffect, useRef, useSyncExternalStore } from 'react'
@@ -8,24 +9,13 @@ import { origin } from '../three/floatingOrigin'
 import { getPoiBodies, getSolarCollisionBodies } from '../three/solarSystemRuntime'
 import { isExplorePaused, subscribeExplorePause } from '../three/exploreState'
 import { planetFacts } from '../data/planetFacts'
-import { AU_KM, LY_KM } from '../three/galaxyFrame'
+import { formatDistance as fmt, getWaypoint } from '../three/navigation'
 
 const POOL = 16
 const MAX_MAIN = 5 // nearest off-screen main places shown
 const MAIN_BODIES = new Set(['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'])
 const MAIN_POIS = new Set(['bh_sgra', 'gal_m31'])
 const nameByKey = Object.fromEntries(planetFacts.map((p) => [p.key, p.name]))
-
-const NB = [0, 1, 2].map((d) => new Intl.NumberFormat('nb-NO', { maximumFractionDigits: d }))
-const nb = (n, d = 0) => NB[d].format(n)
-function fmt(km) {
-  if (km < 1) return `${nb(km * 1000)} m`
-  if (km < 100) return `${nb(km, 1)} km`
-  if (km < 1e7) return `${nb(km)} km`
-  if (km < 2000 * AU_KM) return `${nb(km / AU_KM, km < 10 * AU_KM ? 2 : 0)} AU`
-  if (km < 1e6 * LY_KM) return `${nb(km / LY_KM, km < 100 * LY_KM ? 1 : 0)} ly`
-  return `${nb(km / LY_KM / 1e6, 2)} Mly`
-}
 
 const _v = new THREE.Vector3()
 
@@ -48,6 +38,9 @@ export default function ExplorePointers() {
       const tanX = tanY * cam.aspect
 
       const targets = []
+      const wp = getWaypoint()
+      const wpPos = wp?.resolve()
+      if (wpPos) targets.push({ key: 'waypoint', name: wp.name, pos: wpPos, player: false, waypoint: true, radius: 0 })
       getPoiBodies().forEach((p) => {
         if (p.kind === 'player') targets.push({ key: p.key, name: p.name, pos: p.position, player: true, radius: 0 })
         else if (MAIN_POIS.has(p.key)) targets.push({ key: p.key, name: p.name, pos: p.position, player: false, radius: p.radius ?? 0 })
@@ -59,7 +52,7 @@ export default function ExplorePointers() {
       const items = []
       for (const t of targets) {
         const dist = Math.hypot(t.pos.x - origin.x, t.pos.y - origin.y, t.pos.z - origin.z)
-        if (!t.player && dist < t.radius * 3) continue // at/inside it already
+        if (!t.player && !t.waypoint && dist < t.radius * 3) continue // at/inside it already
         _v.set(t.pos.x - origin.x, t.pos.y - origin.y, t.pos.z - origin.z).transformDirection(cam.matrixWorldInverse)
         const front = _v.z < 0
         const nx = front ? _v.x / -_v.z / tanX : 0
@@ -67,13 +60,14 @@ export default function ExplorePointers() {
         const sx = W / 2 + (nx * W) / 2
         const sy = H / 2 - (ny * H) / 2
         const onScreen = front && sx > m && sx < W - m && sy > m && sy < H - m
-        if (onScreen && !t.player) continue // main places on-screen: labels already
+        if (onScreen && !t.player && !t.waypoint) continue // main places on-screen: labels already
         items.push({ t, dist, onScreen, sx, sy, dx: _v.x, dy: _v.y })
       }
-      // Players first, then nearest main places (capped).
+      // Waypoint, players, then nearest main places (capped).
+      const waypoint = items.filter((i) => i.t.waypoint)
       const players = items.filter((i) => i.t.player)
-      const main = items.filter((i) => !i.t.player).sort((a, b) => a.dist - b.dist).slice(0, MAX_MAIN)
-      const shown = [...players, ...main].slice(0, POOL)
+      const main = items.filter((i) => !i.t.player && !i.t.waypoint).sort((a, b) => a.dist - b.dist).slice(0, MAX_MAIN)
+      const shown = [...waypoint, ...players, ...main].slice(0, POOL)
 
       const placed = [] // edge points so far → nudge overlapping arrows apart along the edge
       poolRef.current.forEach((el, k) => {
@@ -86,9 +80,11 @@ export default function ExplorePointers() {
         const label = el.querySelector('[data-label]')
         const arrow = el.querySelector('[data-arrow]')
         const ring = el.querySelector('[data-ring]')
-        const text = it.onScreen ? fmt(it.dist) : `${it.t.name} · ${fmt(it.dist)}` // on-screen: name already labelled
+        // On-screen: name already labelled (the waypoint keeps its name: it may be a plain point).
+        const text = it.t.waypoint ? `◆ ${it.t.name} · ${fmt(it.dist)}` : it.onScreen ? fmt(it.dist) : `${it.t.name} · ${fmt(it.dist)}`
         if (label.textContent !== text) label.textContent = text
-        el.dataset.player = it.t.player ? '1' : '0'
+        const role = it.t.waypoint ? 'waypoint' : it.t.player ? 'player' : 'place'
+        if (el.dataset.role !== role) el.dataset.role = role
         let x = it.sx
         let y = it.sy
         if (it.onScreen) {
@@ -118,7 +114,7 @@ export default function ExplorePointers() {
         }
         if (it.onScreen) label.style.transform = 'translate(-50%, 70%)'
         el.style.transform = `translate(${x}px, ${y}px)`
-        el.style.opacity = it.t.player ? '1' : '0.6'
+        el.style.opacity = it.t.player || it.t.waypoint ? '1' : '0.6'
       })
     }
     frameId = requestAnimationFrame(tick)
@@ -133,7 +129,7 @@ export default function ExplorePointers() {
         <div
           key={i}
           ref={(el) => (poolRef.current[i] = el)}
-          className="group absolute left-0 top-0 text-cyan-100 data-[player='1']:text-teal-300"
+          className="group absolute left-0 top-0 text-cyan-100 data-[role=player]:text-teal-300 data-[role=waypoint]:text-amber-300"
           style={{ opacity: 0 }}
         >
           <svg data-arrow viewBox="0 0 20 20" className="absolute -left-2.5 -top-2.5 h-5 w-5 drop-shadow-[0_0_6px_rgba(0,0,0,0.8)]" style={{ display: 'none' }}>

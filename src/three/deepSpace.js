@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { spaceConfig } from './spaceConfig'
 import { nebulae, blackHoles, pulsars, starSystems } from '../data/deepSpaceObjects'
-import { nebulaPhotos } from '../data/nebulaPhotos'
+import { photoCredits } from '../data/nebulaPhotos'
 import { exoplanetHostFacts } from '../data/exoplanets'
 import { GALAXY_CENTER_PC, PC_KM, SUN_ABS_MAG, SUN_RADIUS_KM, raDecToScene, temperatureToRgb } from './galaxyFrame'
 import { origin, trackAnchor, untrackAnchor } from './floatingOrigin'
@@ -169,6 +169,13 @@ uniform float uFocalPx;
 uniform float uPixelRatio;
 uniform float uGain;
 uniform float uMaxPx;
+uniform vec3 uFootC;     // photo footprint (chunk-local pc): centre, right / half width, up / half height
+uniform vec3 uFootR;
+uniform vec3 uFootU;
+uniform float uFootFade; // 0 = off; 1 = sprites inside the footprint gone (the photo shows them)
+uniform sampler2D uFootMap; // optional photo thumbnail (row 0 = top): give way only where the photo has light
+uniform float uFootUseMap;
+uniform float uFootOuter;   // outside the photo too, × (1 − this) while it shows (galaxy: outer disk stays faint)
 varying vec3 vColor;
 const float PC_KM = ${PC_KM.toExponential(8)};
 void main() {
@@ -177,6 +184,17 @@ void main() {
   float px = size / d * uFocalPx;
   // Inside sprite → fade (overdraw + no giant blobs). Sub-px → keep 1 px, dim by area.
   float a = tint.a * smoothstep(size * 0.8, size * 2.5, d) * min(px * px, 1.0);
+  if (uFootFade > 0.0) {
+    vec3 q = position - uFootC;
+    float fu = dot(q, uFootR);
+    float fv = dot(q, uFootU);
+    float inside = (1.0 - smoothstep(0.75, 1.0, abs(fu))) * (1.0 - smoothstep(0.75, 1.0, abs(fv)));
+    if (uFootUseMap > 0.5) {
+      vec3 c = textureLod(uFootMap, vec2(fu * 0.5 + 0.5, 0.5 - fv * 0.5), 0.0).rgb;
+      inside = step(abs(fu), 1.0) * step(abs(fv), 1.0) * smoothstep(0.02, 0.12, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+    }
+    a *= 1.0 - uFootFade * (inside + (1.0 - inside) * uFootOuter);
+  }
   if (a < 0.002) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
@@ -239,6 +257,13 @@ export function createSpriteCloud(positions, sizes, tints, chunk, gain, dark = f
       uPixelRatio: starUniforms.uPixelRatio,
       uGain: { value: gain },
       uMaxPx: { value: cfg.nebulaMaxPx },
+      uFootC: { value: new THREE.Vector3() },
+      uFootR: { value: new THREE.Vector3() },
+      uFootU: { value: new THREE.Vector3() },
+      uFootFade: { value: 0 },
+      uFootMap: { value: null },
+      uFootUseMap: { value: 0 },
+      uFootOuter: { value: 0 },
     },
     vertexShader: NEBULA_VERT,
     fragmentShader: dark ? DARK_FRAG : NEBULA_FRAG,
@@ -366,13 +391,6 @@ function buildNebula(def, isMobile) {
   return { points, starPoints, poi, handle }
 }
 
-// Mandatory photo credits (CC BY 4.0) with the facts of every nebula a photo (or its inset) covers.
-function photoCredits(key) {
-  const covers = (photo) => Boolean(photo.targets?.[key])
-  return nebulaPhotos
-    .filter((photo) => covers(photo) || (photo.inset && covers(nebulaPhotos.find((p) => p.key === photo.inset))))
-    .map((photo) => `Bilde: ${photo.credit}`)
-}
 
 // ─── black holes ─────────────────────────────────────────────────────────────
 

@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { spaceConfig } from './spaceConfig'
-import { getDeepBodies, getSolarCollisionBodies } from './solarSystemRuntime'
+import { getDeepBodies, getPoiBodies, getSolarCollisionBodies } from './solarSystemRuntime'
 import { setTerrainFocus } from './earthTerrain'
 import { isSceneLoadReady, setIntroDone, setSceneVisible } from '../utils/sceneLoadingState'
 import { getChapterOffsets, getTravelRanges, setHomeProgress } from './scrollChapters'
@@ -17,8 +17,10 @@ import {
   addExploreLook,
   consumeExploreLook,
   getExploreMovement,
+  getSpeedScale,
   resetExploreInput,
   setExploreMove,
+  stepThrottle,
 } from './exploreControls'
 import {
   isExplorePaused,
@@ -32,6 +34,8 @@ import { origin } from './floatingOrigin'
 import { nearestStar } from './starRuntime'
 import { setWormholeApproach, triggerWormhole } from './wormholeRuntime'
 import { cycleInfoLevel } from './infoLevel'
+import { getWaypoint, takeTeleport } from './navigation'
+import { arrivalPose } from './placeDirectory'
 import { AU_KM, GALAXY_AXES, GALAXY_CENTER_PC, PC_KM, SUN_RADIUS_KM, galaxyKpcToScene, raDecToScene } from './galaxyFrame'
 
 const { pageStops, scroll: scrollConfig, explore: exploreConfig, tour: tourConfig, transitionLerp } = spaceConfig.camera
@@ -74,6 +78,19 @@ function expFactor(rate, dt) {
 function forEachBody(fn) {
   getSolarCollisionBodies().forEach(fn)
   getDeepBodies().forEach(fn)
+}
+
+// POIs that brake the camera (see nearestAltitude), cached per POI list.
+const BRAKE_KINDS = new Set(['probe', 'satellite', 'comet', 'nebula', 'cluster'])
+let brakeList = null
+let brakeCache = []
+function brakePois() {
+  const list = getPoiBodies()
+  if (list !== brakeList) {
+    brakeList = list
+    brakeCache = list.filter((p) => BRAKE_KINDS.has(p.kind) && p.radius > 0)
+  }
+  return brakeCache
 }
 
 function findBody(key) {
@@ -305,6 +322,7 @@ const _viaPoses = Array.from({ length: 6 }, makePose)
 const _tourA = makePose()
 const _tourB = makePose()
 const _tourOut = makePose()
+const _qInv = new THREE.Quaternion()
 
 const POSE_BY_TYPE = { surface: surfacePose, body: bodyPose, blackhole: blackHolePose, galactic: galacticPose, galaxy: galaxyPose, nebula: nebulaPose, sky: skyPose, localGroup: localGroupPose, comet: cometPose }
 
@@ -563,6 +581,7 @@ export function useScrollCamera(cameraRef, routePath) {
   const nextPosRef = useRef(new THREE.Vector3())
   const bodyOffsetRef = useRef(new THREE.Vector3())
   const aimRef = useRef(new THREE.Vector3())
+  const aimRef2 = useRef(new THREE.Vector3()) // teleport look target (aimAt uses aimRef)
   const forwardRef = useRef(new THREE.Vector3())
   const upRef = useRef(new THREE.Vector3())
   const contactRef = useRef(new THREE.Vector3())
@@ -600,6 +619,8 @@ export function useScrollCamera(cameraRef, routePath) {
       target instanceof Element && (target.closest('nav') || target.closest('[data-explore-control]'))
 
     const onKeyDown = (event) => {
+      // Typing in the pause menu (search) → not flight input.
+      if (event.target instanceof Element && event.target.closest('input, textarea')) return
       // Pause / resume — checked before any other input
       if (event.code === 'Escape') {
         // Browser always releases pointer lock on Escape; we just mirror the pause state
@@ -620,6 +641,17 @@ export function useScrollCamera(cameraRef, routePath) {
 
       // Ignore all other input while paused
       if (isExplorePaused()) return
+
+      // Throttle: [ ] or − + (fine speed control); Shift held = precision.
+      if (['BracketRight', 'Equal', 'NumpadAdd', 'BracketLeft', 'Minus', 'NumpadSubtract'].includes(event.code)) {
+        event.preventDefault()
+        stepThrottle(['BracketRight', 'Equal', 'NumpadAdd'].includes(event.code) ? 1 : -1)
+        return
+      }
+      if (event.key === 'Shift') {
+        setExploreMove('precision', true)
+        return
+      }
 
       // Info level: Alt → Mindre → Ren visning (not Ctrl/Cmd+C)
       if (event.code === 'KeyC' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -642,6 +674,7 @@ export function useScrollCamera(cameraRef, routePath) {
     }
 
     const onKeyUp = (event) => {
+      if (event.key === 'Shift') setExploreMove('precision', false)
       if (isExplorePaused()) return
 
       const action = getExploreAction(event)
@@ -728,8 +761,20 @@ export function useScrollCamera(cameraRef, routePath) {
       }
     }
 
+    // Mouse wheel: throttle steps (one per notch).
+    let wheelAcc = 0
+    const onWheel = (event) => {
+      if (isExplorePaused()) return
+      wheelAcc += event.deltaY
+      while (Math.abs(wheelAcc) >= 50) {
+        stepThrottle(wheelAcc < 0 ? 1 : -1)
+        wheelAcc -= Math.sign(wheelAcc) * 50
+      }
+    }
+
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('wheel', onWheel, { passive: true })
     window.addEventListener('mousemove', onMouseMove)
     window.addEventListener('mouseleave', resetMouse)
     window.addEventListener('blur', resetMouse)
@@ -742,6 +787,7 @@ export function useScrollCamera(cameraRef, routePath) {
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('wheel', onWheel)
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('mouseleave', resetMouse)
       window.removeEventListener('blur', resetMouse)
@@ -813,7 +859,8 @@ export function useScrollCamera(cameraRef, routePath) {
   }
 
   // Effective altitude, km: nearest body surface, or nearest star scaled up (far stars barely brake).
-  const nearestAltitude = (position) => {
+  // flight: also small POIs + waypoint (explore steering only; scroll travel scales ignore them).
+  const nearestAltitude = (position, flight = false) => {
     let best = Infinity
     forEachBody((body) => {
       if (body.kind !== 'body') return
@@ -822,6 +869,15 @@ export function useScrollCamera(cameraRef, routePath) {
       const surface = body.portal || body.soft ? 0 : body.radius + (body.heightAt ? body.heightAt(position) : 0)
       best = Math.min(best, position.distanceTo(body.position) - surface)
     })
+    // Small things that aren't collision bodies (craft, comets) + nebulae/clusters (soft: never crawl inside)
+    // + the waypoint → brake on approach like at a planet.
+    for (const p of flight ? brakePois() : []) {
+      const d = position.distanceTo(p.position)
+      best = Math.min(best, p.kind === 'nebula' || p.kind === 'cluster' ? Math.max(d - p.radius, 0) + p.radius * 0.15 : d - p.radius)
+    }
+    const wp = flight ? getWaypoint() : null
+    const wpPos = wp?.resolve()
+    if (wpPos) best = Math.min(best, Math.max(position.distanceTo(wpPos) - (wp.radius ?? 0), 0) + exploreConfig.waypointStopKm)
     if (nearestStar.valid) {
       const w = nearestStar.world
       const d = Math.max(Math.hypot(position.x - w.x, position.y - w.y, position.z - w.z) - nearestStar.radiusKm, 0)
@@ -896,6 +952,13 @@ export function useScrollCamera(cameraRef, routePath) {
   // Co-moving frame: ride along with nearest body (orbit within carryRadii, spin when low).
   // Runs even while paused → planet never drifts away / rams the camera.
   const carryWithBody = () => {
+    // Craft (satellites, probes: km/s): close by → ride along with it instead (never keep up otherwise).
+    for (const p of brakePois()) {
+      if (p.delta && p.carryKm && origin.distanceTo(p.position) < p.carryKm) {
+        origin.add(p.delta)
+        return
+      }
+    }
     let best = null
     getSolarCollisionBodies().forEach((body) => {
       if (body.kind !== 'body' || !body.delta) return
@@ -915,8 +978,8 @@ export function useScrollCamera(cameraRef, routePath) {
     velocityRef.current.applyQuaternion(q)
   }
 
-  // Blend reference up: world up → local vertical of nearest surface (below localUpRange × radius).
-  const transportUp = () => {
+  // Reference up here: world up → local vertical of nearest surface (below localUpRange × radius).
+  const localUp = (out) => {
     let best = null
     forEachBody((body) => {
       if (body.kind !== 'body' || body.portal || body.soft) return
@@ -925,8 +988,14 @@ export function useScrollCamera(cameraRef, routePath) {
     })
     const [near, far] = exploreConfig.localUpRange
     const w = best ? 1 - smoothstep(near, far, best.ratio) : 0
-    const up = upRef.current.copy(UP)
-    if (w > 0) up.lerp(radialRef.current.subVectors(origin, best.body.position).normalize(), w).normalize()
+    out.copy(UP)
+    if (w > 0) out.lerp(radialRef.current.subVectors(origin, best.body.position).normalize(), w).normalize()
+    return out
+  }
+
+  // Blend reference up (parallel transport → no flips).
+  const transportUp = () => {
+    const up = localUp(upRef.current)
     dqRef.current.setFromUnitVectors(prevUpRef.current, up)
     qRefRef.current.premultiply(dqRef.current)
     prevUpRef.current.copy(up)
@@ -961,7 +1030,30 @@ export function useScrollCamera(cameraRef, routePath) {
       aimAt(camera, pose.look, true)
       aimedRef.current = true
     }
-    carryWithBody()
+    // Teleport (pause menu): jump while the screen is dark, face the target, stand still.
+    const teleport = takeTeleport()
+    const jumped = Boolean(teleport) && arrivalPose(teleport, nextPosRef.current, aimRef2.current)
+    if (jumped) {
+      origin.copy(nextPosRef.current)
+      // Face the target in the local frame transportUp will use here (else the horizon levelling turns us away).
+      const up = localUp(upRef.current)
+      qRefRef.current.setFromUnitVectors(UP, up)
+      prevUpRef.current.copy(up)
+      _m4.lookAt(origin, aimRef2.current, up)
+      qeRef.current.setFromRotationMatrix(_m4).premultiply(_qInv.copy(qRefRef.current).invert())
+      eulerRef.current.setFromQuaternion(qeRef.current, 'YXZ')
+      currentYawRef.current = eulerRef.current.y
+      currentPitchRef.current = clamp(eulerRef.current.x, -exploreConfig.maxPitch, exploreConfig.maxPitch)
+      currentRollRef.current = 0
+      camera.quaternion.copy(qRefRef.current).multiply(qeRef.current.setFromEuler(eulerRef.current.set(currentPitchRef.current, currentYawRef.current, 0, 'YXZ')))
+      velocityRef.current.set(0, 0, 0)
+      boostBlendRef.current = 0
+      fovVelRef.current = 0
+      capLogRef.current = null
+      camera.fov = baseFovRef.current
+      camera.updateProjectionMatrix()
+    }
+    if (!jumped) carryWithBody() // arrival pose already uses this frame's positions
     if (isExplorePaused()) {
       setTunnel(0)
       return false
@@ -1001,7 +1093,7 @@ export function useScrollCamera(cameraRef, routePath) {
     const forward = forwardRef.current.set(0, 0, -1).applyQuaternion(camera.quaternion)
 
     // Speed cap ∝ altitude. Hard cap every frame = auto-brake on approach.
-    const altitude = Math.max(nearestAltitude(origin), exploreConfig.minAltitude)
+    const altitude = Math.max(nearestAltitude(origin, true), exploreConfig.minAltitude)
     // Near ground: jet regime (speed floor, gentler boost). Higher: log-scale travel.
     const jet = 1 - smoothstep(exploreConfig.jetBlendAltKm[0], exploreConfig.jetBlendAltKm[1], altitude)
     const baseSpeed = clamp(
@@ -1018,7 +1110,8 @@ export function useScrollCamera(cameraRef, routePath) {
     if (capLogRef.current === null) capLogRef.current = capTarget
     const capRate = capTarget < capLogRef.current ? exploreConfig.capDownRate : exploreConfig.capUpRate
     capLogRef.current += (capTarget - capLogRef.current) * expFactor(capRate, deltaSeconds)
-    const speedCap = Math.exp(capLogRef.current)
+    // Throttle / precision act on the limit directly (not smoothed): instant fine control.
+    const speedCap = Math.exp(capLogRef.current) * getSpeedScale()
 
     const moveForward = (movement.forward ? 1 : 0) - (movement.backward ? 1 : 0)
     const hasMoveInput = moveForward !== 0

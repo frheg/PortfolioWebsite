@@ -1,6 +1,7 @@
-// Fullscreen fade for wormhole transit (see wormholeRuntime). Drawn last, only when visible.
+// Fullscreen fade for wormhole transit (see wormholeRuntime) and teleports (navigation). Drawn last, only when visible.
 import * as THREE from 'three'
 import { wormholeOverlay } from './wormholeRuntime'
+import { teleportOverlay } from './navigation'
 
 const FLASH = new THREE.Color(0xdce0f8) // lavender-white glare
 
@@ -22,7 +23,9 @@ export function createFadeOverlay() {
   const black = new THREE.Color(0x000000)
 
   const render = (renderer) => {
-    const { alpha, flash } = wormholeOverlay()
+    const worm = wormholeOverlay()
+    const alpha = Math.max(worm.alpha, teleportOverlay())
+    const flash = worm.alpha >= alpha ? worm.flash : 0
     if (alpha < 0.002) return
     material.opacity = alpha
     material.color.copy(black).lerp(FLASH, flash)

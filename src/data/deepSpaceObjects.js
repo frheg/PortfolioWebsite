@@ -214,6 +214,17 @@ export const starClusters = [
     ra: 245.897, dec: -26.526, dist: 2200, radius: 2.9, count: 15_000, seed: 191,
     facts: ['Nærmeste kulehop: ~7 200 lysår', 'Rett ved Antares på himmelen', 'Noen av de eldste kjente hvite dvergene', 'Pulsar med en planet (PSR B1620−26)'],
   },
+  // Andromeda (M31). NGC 206: on the disk plane (distance where the line of sight meets it).
+  {
+    key: 'g1', name: 'G1 (Mayall II)', type: 'globular',
+    ra: 8.19375, dec: 39.5778, dist: 765_000, radius: 3.5, count: 20_000, seed: 193,
+    facts: ['Klareste kulehop i Den lokale gruppen', '~10 millioner × Solens masse', 'Kan ha et mellomstort sort hull i sentrum', 'Kanskje kjernen av en oppslukt dverggalakse'],
+  },
+  {
+    key: 'ngc206', name: 'NGC 206', type: 'open',
+    ra: 10.1304, dec: 40.7392, dist: 764_712, radius: 300, count: 6000, supergiants: 0.008, seed: 197,
+    facts: ['Største stjernesky i Andromedagalaksen', 'Hundrevis av stjerner yngre enn 10 millioner år', '~4 000 lysår på tvers'],
+  },
 ]
 
 // Single notable stars not in the HYG catalog (too faint). absMag: V. temp: K. radiusSun: measured radius
@@ -244,6 +255,12 @@ export const starSystems = [
     key: 'k218', name: 'K2-18',
     ra: 172.560141, dec: 7.5878315, dist: 38.03, absMag: 10.58, temp: 3457, radiusSun: 0.411,
     facts: ['Rød dverg i Løven', 'Avstand: ~124 lysår'],
+  },
+  // Andromeda's disk: distance where the line of sight meets it (NE side tilted toward us).
+  {
+    key: 'm31v1', name: 'Hubbles V1',
+    ra: 10.36375, dec: 41.16956, dist: 757_582, absMag: -5.4, temp: 5800, radiusSun: 150,
+    facts: ['Cepheiden Edwin Hubble fant i Andromeda (1923)', 'Beviste at Andromeda er en egen galakse, langt utenfor Melkeveien', 'Pulserer med en periode på 31,4 dager'],
   },
 ]
 
@@ -324,6 +341,13 @@ export const blackHoles = [
     ra: 201.697, dec: -47.4795, dist: 5430,
     mass: 8200, disk: false, seed: 19,
     facts: ['Mellomstort sort hull, funnet 2024', 'Masse: minst 8 200 × Solen', 'Sitter i kulehopen Omega Centauri', 'Nærmere enn Sgr A*: ~17 700 lysår'],
+  },
+  {
+    key: 'm31',
+    name: 'M31* (Andromedas sorte hull)',
+    ra: 10.684708, dec: 41.26875, dist: 765_000,
+    mass: 1.4e8, seed: 31, beaconMag: 4, labelRangePc: 30_000,
+    facts: ['Supermassivt sort hull: ~140 millioner × Solens masse', 'Sitter i en dobbel kjerne: en skive av gamle stjerner i bane rundt det', 'Rolig: sluker nesten ingenting nå', 'Avstand: ~2,5 millioner lysår'],
   },
 ]
 

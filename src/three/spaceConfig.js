@@ -129,8 +129,8 @@ export const spaceConfig = {
       boostMultiplier: 8,
       boostBlendRate: 2.2,  // 1/s, boost level eases 0 ↔ 1 (drives speed cap, FOV, tunnel)
       acceleration: 2.2,    // 1/s, exp approach to target vel
-      brakeAcceleration: 6, // 1/s, reversing
-      coastDamping: 0.55,   // 1/s, no input. low = long glide
+      brakeAcceleration: 9, // 1/s, reversing
+      coastDamping: 1.1,    // 1/s, no input: settles in ~3 s, no long overshooting glide
       keyTurnSpeed: 0.55,
       keyPitchSpeed: 0.45,
       boostFovIncrease: 14,
@@ -158,8 +158,9 @@ export const spaceConfig = {
       bankAngle: 0.1,
       bankRate: 6,          // 1/s
       capUpRate: 2.5,       // 1/s, speed cap rises (log space)
-      capDownRate: 8,       // 1/s, falls (approach braking stays crisp)
+      capDownRate: 14,      // 1/s, falls (approach braking stays crisp)
       jetSoften: 0.35,      // low level: accel + boost ramp × (1 − this)
+      waypointStopKm: 0.05, // waypoint brakes like a surface this far beyond its radius
     },
     // Order must match chapterOrder (src/content/chapters.js). type:
     //   surface:   Earth lat/lon (deg), alt km, heading (deg from N), pitch (deg), lookKm (aim distance)
@@ -349,6 +350,9 @@ export const spaceConfig = {
       ],
       visibleKm: 400_000,   // from Earth center
       labelRangeKm: 60_000,
+      modelRangeKm: 400,    // real-size model within this of the camera
+      carryKm: 20,          // camera rides along with a satellite within this
+      modelDotOffPx: 4,     // ... and its dot off once the model is this big on screen
       trackPoints: 180,
       trackVisibleKm: 120_000,
       budget: 2500,         // SGP4 propagations per frame (rest extrapolated)
@@ -482,6 +486,7 @@ export const spaceConfig = {
       sprites: 30000,       // × per-galaxy weight
       mobileFactor: 0.5,
       gain: 0.7,            // ÷ sprite overlap (M31 = faint smudge from home)
+      photoOuterDim: 0.75,  // with a photo showing (Andromeda): glow outside it × (1 − this)
     },
     deepSpace: {
       nebulaSprites: 7000,

@@ -1,9 +1,9 @@
-# Nebula photos
+# Nebula and galaxy photos
 
 Starless, sky-subtracted versions of the photos below (`<key>.ktx2`) plus small colour/dust maps (`<key>.shape.png`),
 baked by `node scripts/build-nebula-photos.mjs` (sources: src/data/nebulaPhotos.js). All CC BY 4.0
-(https://creativecommons.org/licenses/by/4.0/). Changes: stars removed, black point set, resized, re-encoded.
-The credit lines are shown in the app with each nebula's facts.
+(https://creativecommons.org/licenses/by/4.0/). Changes: stars removed, black point set, resized, re-encoded
+(Andromeda: mosaic edges feathered). The credit lines are shown in the app with each object's facts.
 
 | key | image | credit |
 | --- | --- | --- |
@@ -21,3 +21,4 @@ The credit lines are shown in the app with each nebula's facts.
 | helix | https://esahubble.org/images/heic0307a/ | NASA, NOAO, ESA, the Hubble Helix Nebula Team, M. Meixner (STScI), and T.A. Rector (NRAO) |
 | dumbbell | https://www.eso.org/public/images/eso9846a/ | ESO/I. Appenzeller, W. Seifert, O. Stahl, M. Zamani |
 | catseye | https://esahubble.org/images/heic0414a/ | ESA, NASA, HEIC and The Hubble Heritage Team (STScI/AURA) |
+| m31 | https://esahubble.org/images/heic2501a/ | NASA, ESA, B. Williams (University of Washington) |

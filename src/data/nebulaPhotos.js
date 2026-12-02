@@ -1,7 +1,9 @@
-// Real photos of the iconic nebulae, drawn as layered billboards where we see them from (scripts/build-nebula-photos.mjs
+// Real photos of the iconic nebulae (and Andromeda), drawn as layered billboards where we see them from (scripts/build-nebula-photos.mjs
 // → src/assets/nebulae/<key>.ktx2 starless photo, <key>.shape.png small colour + dust map for the side-view cloud).
 // ra/dec: image centre (deg, J2000). fov: [w, h] arcmin. north: deg left of vertical (negative: right).
-// targets: nebula key → 'glow' | 'dust': that nebula's cloud is shaped from this photo inside its footprint.
+// targets: nebula key → 'glow' | 'dust': that nebula's cloud is shaped from this photo inside its footprint;
+//   galaxy key → 'galaxy': the galaxy's sprites give way inside the footprint while the photo shows. px: bake size.
+// feather: soften ragged mosaic edges (bake).
 // inset: sharper close-up drawn over (and replacing) part of another photo. spread: layer depth × half width.
 // credit: full credit line (mandatory, CC BY 4.0), shown with the nebula's facts. url/page: source (build + README).
 const ra = (h, m, s) => (h + m / 60 + s / 3600) * 15
@@ -95,4 +97,18 @@ export const nebulaPhotos = [
     targets: { catseye: 'glow' }, spread: 0.04,
     credit: 'ESA, NASA, HEIC and The Hubble Heritage Team (STScI/AURA)',
   },
+  {
+    key: 'm31', page: 'https://esahubble.org/images/heic2501a/', url: 'https://cdn.esahubble.org/archives/images/publicationjpg/heic2501a.jpg',
+    ra: ra(0, 43, 43.78), dec: dec(1, 41, 23, 8.92), fov: [140.6, 32.88], north: -125, dist: 765_000,
+    targets: { m31: 'galaxy' }, spread: 0.03, px: 4096, feather: true,
+    credit: 'NASA, ESA, B. Williams (University of Washington)',
+  },
 ]
+
+/** Mandatory photo credits (CC BY 4.0) for everything a photo (or its inset) covers. */
+export function photoCredits(key) {
+  const covers = (photo) => Boolean(photo.targets?.[key])
+  return nebulaPhotos
+    .filter((photo) => covers(photo) || (photo.inset && covers(nebulaPhotos.find((p) => p.key === photo.inset))))
+    .map((photo) => `Bilde: ${photo.credit}`)
+}

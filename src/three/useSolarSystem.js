@@ -576,7 +576,7 @@ export function useSolarSystem(sceneRef, isExplore = false, rendererRef = null) 
       () => (rendererRef?.current?.getPixelRatio() ?? 1) * getRenderScale() // scene target px
     )
     terrainRef.current = terrain
-    const satellites = createSatellites(bodyMap.get('earth'), isMobileDevice())
+    const satellites = createSatellites(bodyMap.get('earth'), isMobileDevice(), scene)
     satellitesRef.current = satellites
     const multiplayer = createMultiplayer(scene)
     multiplayerRef.current = multiplayer

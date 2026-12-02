@@ -1,5 +1,6 @@
 // Neighbor galaxies (M31, M33, LMC, SMC): glow = sprite cloud in real shape + orientation,
 // plus resolved bright stars (visible only up close, like real). Speed-only bodies (brake, no collision).
+// Photo handles (nebulaPhotos.js, Andromeda): the glow gives way inside the photo's footprint while it shows.
 import * as THREE from 'three'
 import { spaceConfig } from './spaceConfig'
 import { galaxies } from '../data/deepSpaceObjects'
@@ -7,6 +8,7 @@ import { PC_KM, raDecToScene, temperatureToRgb } from './galaxyFrame'
 import { createSpriteCloud, fbm3, gauss, mulberry32 } from './deepSpace'
 import { createStarPoints } from './starMaterial'
 import { getDeepBodies, setDeepBodies, setPoiGroup } from './solarSystemRuntime'
+import { photoCredits } from '../data/nebulaPhotos'
 
 const cfg = spaceConfig.galaxy.neighbors
 
@@ -145,11 +147,29 @@ function buildGalaxy(def, isMobile) {
     introLabel: def.key === 'm31' || def.key === 'm33', // named during the intro flight
     factsRange: radiusKm * 3,
     labelVisibility: (distKm) => THREE.MathUtils.smoothstep(distKm, radiusKm * 0.5, radiusKm * 1.4),
-    facts: def.facts,
+    facts: [...def.facts, ...photoCredits(def.key)],
   }
   // Speed only: altitude = distance to center → brake on approach, fly through freely.
   const body = { key: `gal_${def.key}`, kind: 'body', soft: true, position: world, radius: 0 }
-  return { glow, starPoints, poi, body }
+  const u = glow.material.uniforms
+  const handle = {
+    /** frame: photo plane (scene pc) { center, right, up, halfW, halfH }. */
+    setFootprint({ center: c, right, up, halfW, halfH }) {
+      u.uFootC.value.set(c.x - chunk.x, c.y - chunk.y, c.z - chunk.z)
+      u.uFootR.value.copy(right).divideScalar(halfW)
+      u.uFootU.value.copy(up).divideScalar(halfH)
+    },
+    /** The photo's thumbnail: give way only where it has light (mosaic edges are ragged). */
+    setFootprintMap(texture) {
+      u.uFootMap.value = texture
+      u.uFootUseMap.value = 1
+      u.uFootOuter.value = cfg.photoOuterDim
+    },
+    setPhotoFade(f) {
+      u.uFootFade.value = f
+    },
+  }
+  return { glow, starPoints, poi, body, handle }
 }
 
 export function createNeighborGalaxies(scene, isMobile) {
@@ -171,5 +191,5 @@ export function createNeighborGalaxies(scene, isMobile) {
     setDeepBodies(getDeepBodies().filter((b) => !bodies.includes(b)))
   }
 
-  return { dispose }
+  return { dispose, handles: new Map(galaxies.map((def, i) => [def.key, list[i].handle])) }
 }

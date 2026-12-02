@@ -1,5 +1,5 @@
 // Bake nebula photos (src/data/nebulaPhotos.js) → src/assets/nebulae/:
-//   <key>.ktx2       starless photo, ≤ SIZE px, ETC1S, mips, sRGB
+//   <key>.ktx2       starless photo, ≤ SIZE px (or photo.px), ETC1S, mips, sRGB
 //   <key>.shape.png  ≤ SHAPE px: rgb = starless colour, a = dust (dark against nearby glow) → side-view cloud + occluder
 // Stars are removed (the scene draws its own, in 3D): pixels well above the local median → filled from a wider median.
 // Sky background set to black (the photo adds to our sky).
@@ -120,6 +120,20 @@ function blackPoint(rgb) {
   return out
 }
 
+// Mosaics (ragged tile edges): fade out softly where the coverage ends instead of a sawtooth.
+async function featherCoverage(rgb, w, h) {
+  const covered = new Float32Array(w * h)
+  for (let p = 0, i = 0; p < w * h; p += 1, i += 3) covered[p] = lum(rgb, i) > 6 ? 1 : 0
+  const r = Math.max(2, Math.round(Math.max(w, h) * 0.006))
+  const soft = await blurPlane(covered, w, h, r)
+  const out = Buffer.alloc(rgb.length)
+  for (let p = 0, i = 0; p < w * h; p += 1, i += 3) {
+    const k = smooth(0.5, 1, soft[p]) // pulled in from the edge, then soft
+    for (let c = 0; c < 3; c += 1) out[i + c] = Math.round(rgb[i + c] * k)
+  }
+  return out
+}
+
 // Dust: darker than the glow around it (local max of the blurred brightness), only where there is glow nearby.
 async function dustMap(rgb, w, h) {
   const sw = 256
@@ -151,12 +165,13 @@ const encode = (data, width, height) =>
 async function bake(photo) {
   const file = await source(photo)
   const meta = await sharp(file, { limitInputPixels: false }).metadata()
-  const scale = Math.min(1, SIZE / Math.max(meta.width, meta.height))
+  const scale = Math.min(1, (photo.px ?? SIZE) / Math.max(meta.width, meta.height))
   const ceil4 = (v) => Math.max(4, Math.ceil(v / 4) * 4)
   const w = ceil4(meta.width * scale)
   const h = ceil4(meta.height * scale)
   const { data: rgb } = await raw(sharp(file, { limitInputPixels: false }).resize(w, h, { fit: 'fill' }).toColourspace('srgb').removeAlpha())
-  const clean = blackPoint(await removeStars(rgb, w, h))
+  let clean = blackPoint(await removeStars(rgb, w, h))
+  if (photo.feather) clean = await featherCoverage(clean, w, h)
 
   const rgba = Buffer.alloc(w * h * 4, 255)
   for (let p = 0; p < w * h; p += 1) clean.copy(rgba, p * 4, p * 3, p * 3 + 3)

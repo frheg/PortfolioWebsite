@@ -2,14 +2,17 @@
 // Frame: Earth tilt group (equatorial, no spin). TEME/ECI (x, y, z=north) → local (x, z, -y).
 // Round-robin propagation budget per frame + velocity extrapolation → thousands at 60 fps.
 // Earth shadow: cylinder behind Earth (sun-ward axis), soft edge → sats fade into eclipse.
+// Named ones get a real-size model up close (craftModels.js): flight-oriented, dimmed in eclipse, dot hidden.
 // Data cached 6 h in localStorage (CelesTrak asks: don't re-download more often than needed).
 import * as THREE from 'three'
 import { json2satrec, propagate } from 'satellite.js'
 import { spaceConfig } from './spaceConfig'
-import { origin } from './floatingOrigin'
 import { getSimulatedDateMs } from './ephemerisTime'
 import { setPoiGroup } from './solarSystemRuntime'
 import { scaledPoints } from './frameGovernor'
+import { origin as camOrigin, trackAnchor, untrackAnchor } from './floatingOrigin'
+import { starUniforms } from './starMaterial'
+import { buildCraft, disposeCraft, setCraftLight } from './craftModels'
 
 const cfg = spaceConfig.solarSystem.satellites
 const CACHE_MS = 6 * 3600 * 1000
@@ -63,8 +66,22 @@ const _q = new THREE.Quaternion()
 const _sun = new THREE.Vector3()
 const SHADOW_FLOOR = 0.06 // eclipsed brightness (earthshine-ish)
 
-/** earth: bodyMap entry (world, tiltGroup). */
-export function createSatellites(earth, isMobile) {
+const _x = new THREE.Vector3()
+const _y = new THREE.Vector3()
+const _z = new THREE.Vector3()
+const _m = new THREE.Matrix4()
+
+// Eclipse brightness at a tilt-local position (sun dir local, Earth radius R).
+function sunlit(x, y, z, sx, sy, sz, R) {
+  const along = x * sx + y * sy + z * sz
+  if (along >= 0) return 1
+  const perp = Math.sqrt(Math.max(0, x * x + y * y + z * z - along * along))
+  const t = Math.min(1, Math.max(0, (perp - R * 0.985) / (R * 0.03)))
+  return SHADOW_FLOOR + (1 - SHADOW_FLOOR) * t * t * (3 - 2 * t)
+}
+
+/** earth: bodyMap entry (world, tiltGroup). scene: real-size models (world-anchored → no float jitter up close). */
+export function createSatellites(earth, isMobile, scene) {
   const root = new THREE.Group()
   earth.tiltGroup.add(root)
   const sets = []
@@ -123,15 +140,27 @@ export function createSatellites(earth, isMobile) {
     for (const spec of cfg.labeled) {
       const i = names.findIndex((nm) => new RegExp(spec.match).test(nm))
       if (i < 0 || named.some((x) => x.spec === spec)) continue
+      const model = scene ? buildCraft(spec.key) : null
+      if (model) {
+        model.scale.setScalar(0.001) // m → km
+        model.visible = false
+        scene.add(model)
+      }
       named.push({
         spec,
         rec: recs[i],
+        set: null,
+        index: i,
+        model,
+        world: new THREE.Vector3(),
         local: new THREE.Vector3(),
         poi: {
           key: `sat_${spec.key}`,
           kind: 'satellite',
           name: spec.name,
           position: new THREE.Vector3(),
+          delta: new THREE.Vector3(), // moved this frame → camera rides along within carryKm
+          carryKm: cfg.carryKm,
           radius: 0.05,
           labelRange: cfg.labelRangeKm,
           factsRange: 3000,
@@ -139,6 +168,12 @@ export function createSatellites(earth, isMobile) {
         },
       })
     }
+    const set = sets[sets.length - 1]
+    set.hideDot = new Set()
+    named.forEach((x) => {
+      if (!x.set && x.rec && set.recs[x.index] === x.rec) x.set = set
+      if (x.model) trackAnchor(x.model, x.world)
+    })
     setPoiGroup('satellites', named.map((x) => x.poi))
   }
 
@@ -169,7 +204,7 @@ export function createSatellites(earth, isMobile) {
   const tmp = new Float32Array(3)
 
   const update = () => {
-    const camDist = origin.distanceTo(earth.world)
+    const camDist = camOrigin.distanceTo(earth.world)
     root.visible = camDist < cfg.visibleKm
     if (!root.visible) return
     cfg.groups.filter((g) => g.lazy && camDist < g.loadWithinKm).forEach(ensure)
@@ -216,13 +251,7 @@ export function createSatellites(earth, isMobile) {
         const x = out[i * 3]
         const y = out[i * 3 + 1]
         const z = out[i * 3 + 2]
-        const along = x * sx + y * sy + z * sz
-        let b = 1
-        if (along < 0) {
-          const perp = Math.sqrt(Math.max(0, x * x + y * y + z * z - along * along))
-          const t = Math.min(1, Math.max(0, (perp - R * 0.985) / (R * 0.03)))
-          b = SHADOW_FLOOR + (1 - SHADOW_FLOOR) * t * t * (3 - 2 * t)
-        }
+        const b = s.hideDot?.has(i) ? 0 : sunlit(x, y, z, sx, sy, sz, R)
         light.array[i * 3] = light.array[i * 3 + 1] = light.array[i * 3 + 2] = b
       }
       s.attr.needsUpdate = true
@@ -232,12 +261,36 @@ export function createSatellites(earth, isMobile) {
 
     // Labeled: exact propagation every frame, world pos for labels.
     earth.tiltGroup.getWorldQuaternion(_q)
+    const focal = starUniforms.uFocalPx.value
     for (const x of named) {
       const pv = propagate(x.rec, date)
       if (!pv || !pv.position) continue
       eciToLocal(pv.position, tmp, 0)
       x.local.set(tmp[0], tmp[1], tmp[2])
+      _x.copy(x.poi.position)
       x.poi.position.copy(x.local).applyQuaternion(_q).add(earth.world)
+      if (x.placed) x.poi.delta.subVectors(x.poi.position, _x)
+      x.placed = true
+      if (!x.model) continue
+      // Model: on within modelRangeKm; dot off once the model is a few px.
+      const dist = camOrigin.distanceTo(x.poi.position)
+      const px = ((x.model.userData.size / 1000) / Math.max(dist, 1e-6)) * focal
+      x.model.visible = dist < cfg.modelRangeKm
+      if (px > cfg.modelDotOffPx) x.set?.hideDot.add(x.index)
+      else x.set?.hideDot.delete(x.index)
+      if (!x.model.visible) continue
+      x.world.copy(x.poi.position)
+      // Orientation: +x along velocity, +y away from Earth (LVLH); Hubble: inertial.
+      _y.copy(x.local).normalize().applyQuaternion(_q)
+      if (x.spec.key === 'hst') x.model.quaternion.set(0.2, 0.5, 0.1, 0.84).normalize()
+      else {
+        eciToLocal(pv.velocity, tmp, 0)
+        _x.set(tmp[0], tmp[1], tmp[2]).applyQuaternion(_q)
+        _x.addScaledVector(_y, -_x.dot(_y)).normalize()
+        _z.crossVectors(_x, _y)
+        x.model.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _y, _z))
+      }
+      setCraftLight(x.model, Math.max(sunlit(x.local.x, x.local.y, x.local.z, sx, sy, sz, R), 0.05))
     }
 
     // Track: refresh when sim time moved > 20 s or jumped.
@@ -262,6 +315,12 @@ export function createSatellites(earth, isMobile) {
   const dispose = () => {
     disposed = true
     earth.tiltGroup.remove(root)
+    named.forEach((x) => {
+      if (!x.model) return
+      untrackAnchor(x.model)
+      scene.remove(x.model)
+      disposeCraft(x.model)
+    })
     sets.forEach((s) => {
       s.points.geometry.dispose()
       s.points.material.dispose()
