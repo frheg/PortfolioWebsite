@@ -9,13 +9,43 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 const glbUrls = import.meta.glob('../assets/craft/*.glb', { query: '?url', import: 'default', eager: true })
-// file, scale to metres, model→frame rotation (Euler), parts to drop (name prefix).
+// Colours by material name (first match): [pattern, hex, metalness, roughness]. The ISS file is all one grey;
+// JWST's are near-black + emissive (meant for another renderer) → real looks under our Sun light.
+const ISS_COLORS = [
+  [/^lambert7SG/, 0xb8823a, 0.45, 0.35], // solar array wings (gold-brown)
+  [/^anisotropic1SG/, 0xa2a7ae, 0.75, 0.35], // truss
+  [/^(apollohorns|soyuz_blinn4SG)/, 0xf1f1ec, 0.05, 0.75], // radiators
+  [/^blinn3SG/, 0xcfd3d8, 0.5, 0.4], // silver blankets
+  [/^(blinn1SG|lambert3SG|initialShading|lambert6SG|lambert4SG)/, 0xe6e3dc, 0.1, 0.6], // pressurised modules
+  [/./, 0x9aa48c, 0.2, 0.6], // Soyuz / Progress, small parts
+]
+const JWST_COLORS = [
+  [/omnimirror/, 0xcfd3d8, 0.8, 0.2],
+  [/mirror_blinn/, 0xd9a83a, 0.75, 0.2], // 18 gold-coated segments
+  [/shld_silv|silver/, 0xc3c7cd, 0.7, 0.3],
+  [/shld_pink|pink|pmli/, 0xb998ad, 0.45, 0.35], // sunshield, Sun side (Kapton, pink-silver)
+  [/gold/, 0xc8a24a, 0.6, 0.3],
+  [/sacells/, 0x1b2440, 0.3, 0.4],
+  [/whitepaint/, 0xeeeeee, 0.05, 0.6],
+  [/alu|alum|ssm/, 0x9aa3ad, 0.7, 0.35],
+  [/./, 0x2c2c31, 0.25, 0.5], // black blankets, graphite, paint
+]
+
+// file, scale to metres, model→frame rotation (Euler), parts to drop (node or material name), colours.
 const NASA = {
-  iss: { file: 'iss', scale: 2.38, rot: [0, 0, -Math.PI / 2], drop: /^(bendedtru|pCylinder)/ }, // model y = along modules → +x
+  iss: { file: 'iss', scale: 2.38, rot: [0, 0, -Math.PI / 2], drop: /^(bendedtru|pCylinder|bendedtruss_bli1)/, colors: ISS_COLORS }, // model y = along modules → +x
   hst: { file: 'hubble', scale: 0.0251, rot: [0, 0, -Math.PI / 2] }, // model y = optical axis → +x
   voyager1: { file: 'voyager', scale: 1, rot: [0, 0, -Math.PI / 2] }, // model +y = dish → +x (Earth)
   voyager2: { file: 'voyager', scale: 1, rot: [0, 0, -Math.PI / 2] },
-  jwst: { file: 'jwst', scale: 0.96, rot: [0, 0, 0] }, // kept: −y = sunshield's Sun side, +x = mirror
+  jwst: { file: 'jwst', scale: 0.96, rot: [0, 0, 0], colors: JWST_COLORS }, // kept: −y = sunshield's Sun side, +x = mirror
+}
+
+// Recoloured copy of a model material (no texture): colour, metal, roughness from the table; no self-glow.
+function recolor(material, colors) {
+  const name = material.name.split(':').pop()
+  const hit = colors.find(([re]) => re.test(name))
+  const m = new THREE.MeshStandardMaterial({ name: material.name, color: hit[1], metalness: hit[2], roughness: hit[3] })
+  return m
 }
 
 let cellTextures = null
@@ -210,8 +240,13 @@ function loadPrepared(spec) {
         const root = gltf.scene
         root.updateMatrixWorld(true)
         const byMaterial = new Map()
+        const recolored = new Map() // original material → recoloured
         root.traverse((o) => {
-          if (!o.isMesh || (spec.drop && spec.drop.test(o.name))) return
+          if (!o.isMesh || (spec.drop && (spec.drop.test(o.name) || spec.drop.test(o.material.name)))) return
+          if (spec.colors) {
+            if (!recolored.has(o.material)) recolored.set(o.material, recolor(o.material, spec.colors))
+            o.material = recolored.get(o.material)
+          }
           const geo = o.geometry.clone().applyMatrix4(o.matrixWorld)
           for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k)
           const sig = `${o.material.uuid}|${Object.keys(geo.attributes).sort().join(',')}|${geo.index ? 1 : 0}`
